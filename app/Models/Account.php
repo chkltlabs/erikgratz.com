@@ -8,12 +8,13 @@ use App\Models\SimpleFin\SimpleFinAccount;
 use App\Models\Traits\BelongsToUser;
 use App\Models\Traits\GetsDumped;
 use App\Services\Currency\ExchangeRateService;
+use App\Services\Dashboard\DumpChartData;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
-use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\Cache;
 
 class Account extends Model
@@ -24,7 +25,7 @@ class Account extends Model
     {
         static::saved(function (Account $account): void {
             if ($account->wasChanged('currency')) {
-                Cache::forget('stateDumps');
+                Cache::forget(DumpChartData::PAST_STATS_CACHE);
             }
         });
     }
@@ -35,7 +36,6 @@ class Account extends Model
         'type' => AccountType::class,
         'currency' => CurrencyCode::class,
     ];
-
 
     public function name(): Attribute
     {

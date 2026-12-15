@@ -6,16 +6,13 @@ use App\Enums\AccountType;
 use App\Filament\Concerns\LoadsOnPageLoad;
 use App\Models\Account;
 use App\Models\Card;
-use App\Models\Collections\StateDumpCollection as SDC;
 use App\Models\LoanAgainstSavings;
-use App\Models\LoyaltyMembership;
 use App\Models\Payment;
-use App\Models\StateDump;
 use App\Models\User;
+use App\Services\Dashboard\DumpChartData;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Cache;
 
 class SpentPayingSaving extends BaseWidget
 {
@@ -112,12 +109,10 @@ class SpentPayingSaving extends BaseWidget
 
     public static function getPointsAndChartData(): array
     {
-        $totalPoints = (int) Card::sum('points_balance') + (int) LoyaltyMembership::sum('points_balance');
-        $netWorth = Account::sumBalanceInUsd() - Card::sum('balance') - Card::sum('pending');
+        $current = DumpChartData::currentStats();
+        [$netWorthChart, , , , $pointsChart] = self::getStateDumpCharts();
 
-        [$netWorthChart, $cardBalanceChart, $cardPendingChart, $cashPositionChart, $pointsChart] = self::getStateDumpCharts();
-
-        return [$totalPoints, $pointsChart, $netWorth, $netWorthChart];
+        return [$current['points'], $pointsChart, $current['netWorth'], $netWorthChart];
     }
 
     public static function getMoneyData(): array
@@ -362,95 +357,11 @@ class SpentPayingSaving extends BaseWidget
 
     public static function getStateDumpCharts(): array
     {
-        return Cache::remember('stateDumps', now()->endOfDay(), function () {
-            $since = now()->subMonths(6);
+        $since = now()->subMonths(6)->timestamp;
 
-            $stateDumps = StateDump::query()
-                ->where('created_at', '>=', $since)
-                ->orderBy('created_at')
-                ->get();
-
-            $cards = Card::query()->get(['id']);
-            $memberships = LoyaltyMembership::query()->get(['id']);
-            $accounts = Account::query()->get(['id', 'balance', 'currency']);
-
-            $pointsChart = [];
-            $cardBalanceChart = [];
-            $cardPendingChart = [];
-            $cashPositionChart = [];
-
-            foreach ($stateDumps as $stateDump) {
-                $timestamp = $stateDump->created_at->timestamp;
-                $data = $stateDump->data ?? [];
-
-                $cardRowsById = self::indexDumpRowsById($data[Card::class] ?? []);
-                $membershipRowsById = self::indexDumpRowsById($data[LoyaltyMembership::class] ?? []);
-                $accountRowsById = self::indexDumpRowsById($data[Account::class] ?? []);
-
-                $points = 0.0;
-                $balances = 0.0;
-                $pending = 0.0;
-                foreach ($cards as $card) {
-                    $row = $cardRowsById[$card->id] ?? null;
-                    if ($row === null) {
-                        continue;
-                    }
-                    $points += (float) ($row['points_balance'] ?? 0);
-                    $balances += (float) ($row['balance'] ?? 0);
-                    $pending += (float) ($row['pending'] ?? 0);
-                }
-                foreach ($memberships as $membership) {
-                    $row = $membershipRowsById[$membership->id] ?? null;
-                    if ($row === null) {
-                        continue;
-                    }
-                    $points += (float) ($row['points_balance'] ?? 0);
-                }
-
-                $cash = 0.0;
-                $multipliers = $data['exchange_rates']['multipliers'] ?? [];
-                foreach ($accounts as $account) {
-                    $row = $accountRowsById[$account->id] ?? null;
-                    if ($row === null) {
-                        continue;
-                    }
-                    $balance = (float) ($row['balance'] ?? 0);
-                    $currency = strtoupper((string) ($row['currency'] ?? 'USD'));
-                    $cash += $balance * (float) ($multipliers[$currency] ?? 1.0);
-                }
-
-                $pointsChart[$timestamp] = $points;
-                $cardBalanceChart[$timestamp] = $balances;
-                $cardPendingChart[$timestamp] = $pending;
-                $cashPositionChart[$timestamp] = $cash;
-            }
-
-            $cardBalanceChartNeg = SDC::setArrayNegative($cardBalanceChart);
-            $cardPendingChartNeg = SDC::setArrayNegative($cardPendingChart);
-
-            $netWorthChart = SDC::combineArrs(
-                SDC::combineArrs($cashPositionChart, $cardBalanceChartNeg),
-                $cardPendingChartNeg,
-            );
-
-            return [$netWorthChart, $cardBalanceChart, $cardPendingChart, $cashPositionChart, $pointsChart];
-        });
-    }
-
-    /**
-     * @param  array<int, array<string, mixed>>  $rows
-     * @return array<int|string, array<string, mixed>>
-     */
-    protected static function indexDumpRowsById(array $rows): array
-    {
-        $indexed = [];
-        foreach ($rows as $row) {
-            if (! is_array($row) || ! array_key_exists('id', $row)) {
-                continue;
-            }
-            $indexed[$row['id']] = $row;
-        }
-
-        return $indexed;
+        return array_map(
+            fn (array $series): array => array_filter($series, fn (int $timestamp): bool => $timestamp >= $since, ARRAY_FILTER_USE_KEY),
+            DumpChartData::pastStats(),
+        );
     }
 }
