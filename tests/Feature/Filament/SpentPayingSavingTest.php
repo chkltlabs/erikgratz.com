@@ -17,6 +17,7 @@ use App\Models\Spend;
 use App\Models\StateDump;
 use App\Models\User;
 use App\Services\Currency\ExchangeRateService;
+use App\Services\Dashboard\DumpChartData;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -31,7 +32,7 @@ class SpentPayingSavingTest extends TestCase
     protected function tearDown(): void
     {
         Carbon::setTestNow();
-        Cache::forget('stateDumps');
+        Cache::forget(DumpChartData::PAST_STATS_CACHE);
         Cache::flush();
 
         parent::tearDown();
@@ -624,7 +625,7 @@ class SpentPayingSavingTest extends TestCase
     public function get_state_dump_charts_excludes_dumps_older_than_six_months(): void
     {
         Carbon::setTestNow('2026-05-15');
-        Cache::forget('stateDumps');
+        Cache::forget(DumpChartData::PAST_STATS_CACHE);
 
         $card = Card::factory()->create();
 
@@ -657,7 +658,7 @@ class SpentPayingSavingTest extends TestCase
     #[Test]
     public function get_points_and_chart_data_sums_card_and_loyalty_points(): void
     {
-        Cache::forget('stateDumps');
+        Cache::forget(DumpChartData::PAST_STATS_CACHE);
 
         Card::factory()->create(['points_balance' => 1500]);
         LoyaltyMembership::factory()->create(['points_balance' => 40000]);
@@ -671,7 +672,7 @@ class SpentPayingSavingTest extends TestCase
     public function get_state_dump_charts_includes_loyalty_membership_points(): void
     {
         Carbon::setTestNow('2026-05-15');
-        Cache::forget('stateDumps');
+        Cache::forget(DumpChartData::PAST_STATS_CACHE);
 
         $card = Card::factory()->create();
         $membership = LoyaltyMembership::factory()->create(['points_balance' => 40000]);

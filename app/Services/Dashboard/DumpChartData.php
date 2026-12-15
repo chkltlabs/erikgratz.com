@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Dashboard;
 
+use App\Models\Account;
 use App\Models\BenefitUsage;
 use App\Models\Card;
+use App\Models\Collections\StateDumpCollection;
+use App\Models\LoyaltyMembership;
 use App\Models\PointRedemption;
 use App\Models\StateDump;
 use Carbon\Carbon;
@@ -14,7 +17,7 @@ use Illuminate\Support\Facades\Cache;
 
 class DumpChartData
 {
-    public const PAST_STATS_CACHE = 'stateDumps';
+    public const PAST_STATS_CACHE = 'stateDumps:all-time';
 
     public const BENEFIT_USAGE_CACHE = 'stateDumpBenefitUsageCharts';
 
@@ -26,6 +29,70 @@ class DumpChartData
         Cache::forget(self::BENEFIT_USAGE_CACHE);
         Cache::forget('stateDumpRedemptionCharts');
         Cache::forget(self::REDEMPTIONS_CACHE);
+    }
+
+    /**
+     * @return array{netWorth: float, cardBalance: float, cardPending: float, cash: float, points: int}
+     */
+    public static function currentStats(): array
+    {
+        $card = Card::query()
+            ->toBase()
+            ->selectRaw('SUM(balance) as total_balance, SUM(pending) as total_pending, SUM(points_balance) as total_points')
+            ->first();
+        $cardBalance = (float) $card->total_balance;
+        $cardPending = (float) $card->total_pending;
+        $cash = Account::sumBalanceInUsd();
+
+        return [
+            'netWorth' => $cash - $cardBalance - $cardPending,
+            'cardBalance' => $cardBalance,
+            'cardPending' => $cardPending,
+            'cash' => $cash,
+            'points' => (int) $card->total_points + (int) LoyaltyMembership::sum('points_balance'),
+        ];
+    }
+
+    /**
+     * @return array{array<int, float>, array<int, float>, array<int, float>, array<int, float>, array<int, float>}
+     */
+    public static function pastStats(): array
+    {
+        return Cache::remember(self::PAST_STATS_CACHE, now()->endOfDay(), function (): array {
+            $cardIds = array_fill_keys(Card::query()->pluck('id')->all(), true);
+            $membershipIds = array_fill_keys(LoyaltyMembership::query()->pluck('id')->all(), true);
+            $accountIds = array_fill_keys(Account::query()->pluck('id')->all(), true);
+
+            $netWorth = [];
+            $cardBalances = [];
+            $cardPending = [];
+            $cashPosition = [];
+            $points = [];
+
+            foreach (StateDump::query()->orderBy('created_at')->orderBy('id')->lazy(100) as $dump) {
+                $timestamp = $dump->created_at->timestamp;
+                $data = $dump->data ?? [];
+                $cards = array_intersect_key(StateDumpCollection::indexRowsById($data[Card::class] ?? []), $cardIds);
+                $memberships = array_intersect_key(StateDumpCollection::indexRowsById($data[LoyaltyMembership::class] ?? []), $membershipIds);
+                $accounts = array_intersect_key(StateDumpCollection::indexRowsById($data[Account::class] ?? []), $accountIds);
+
+                $cash = 0.0;
+                $multipliers = $data['exchange_rates']['multipliers'] ?? [];
+                foreach ($accounts as $account) {
+                    $currency = strtoupper((string) ($account['currency'] ?? 'USD'));
+                    $cash += (float) ($account['balance'] ?? 0) * (float) ($multipliers[$currency] ?? 1.0);
+                }
+
+                $cardBalances[$timestamp] = (float) array_sum(array_column($cards, 'balance'));
+                $cardPending[$timestamp] = (float) array_sum(array_column($cards, 'pending'));
+                $cashPosition[$timestamp] = $cash;
+                $netWorth[$timestamp] = $cash - $cardBalances[$timestamp] - $cardPending[$timestamp];
+                $points[$timestamp] = (float) array_sum(array_column($cards, 'points_balance'))
+                    + (float) array_sum(array_column($memberships, 'points_balance'));
+            }
+
+            return [$netWorth, $cardBalances, $cardPending, $cashPosition, $points];
+        });
     }
 
     /**

@@ -6,6 +6,7 @@ namespace App\Services\Currency;
 
 use App\Enums\CurrencyCode;
 use App\Models\Account;
+use App\Services\Dashboard\DumpChartData;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
@@ -78,7 +79,7 @@ class ExchangeRateService
         }
 
         $this->putCachedRates(now()->toDateString(), $multipliers);
-        Cache::forget('stateDumps');
+        Cache::forget(DumpChartData::PAST_STATS_CACHE);
     }
 
     /**
