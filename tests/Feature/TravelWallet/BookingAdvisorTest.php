@@ -136,6 +136,20 @@ class BookingAdvisorTest extends TestCase
 
         $this->assertNotNull($combo);
         $this->assertSame($plat->id, $combo->cardId);
+        $this->assertEquals(100, $combo->meta['cash_after']);
+        $this->assertEqualsWithDelta(100 - $combo->earn['dollars'] - 140, $combo->meta['effective_cost'], 0.01);
+
+        $noCredits = app(BookingAdvisor::class)->recommend(new BookingRequest(
+            category: BookingCategory::Hotel(),
+            vendor: 'Hilton',
+            cashPrice: 400,
+            useCredits: false,
+        ));
+        $this->assertNotEmpty($noCredits);
+        foreach ($noCredits as $option) {
+            $this->assertSame([], $option->credits);
+            $this->assertEquals(400, $option->meta['cash_after']);
+        }
         $this->assertTrue($combo->channel->is(BookingChannel::AmexTravel));
         $this->assertTrue(collect($combo->creditPerks)->contains('name', 'On-property credit'));
         $this->assertTrue(collect($combo->loyaltyPerks)->contains('name', 'Complimentary breakfast for two'));

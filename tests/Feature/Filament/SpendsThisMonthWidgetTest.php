@@ -43,10 +43,14 @@ class SpendsThisMonthWidgetTest extends TestCase
 
         $rent = PeriodicSpend::factory()->create([
             'name' => 'May Rent',
+            'end_date' => '2026-06-30',
+            'start_date' => '2026-01-01',
             'period' => Period::Monthly,
         ]);
         $insurance = PeriodicSpend::factory()->create([
             'name' => 'May Insurance',
+            'end_date' => '2026-06-30',
+            'start_date' => '2026-01-01',
             'period' => Period::Yearly,
         ]);
         $flight = Spend::factory()->bare()->noPayments()->create([
@@ -84,6 +88,7 @@ class SpendsThisMonthWidgetTest extends TestCase
             ->assertSee('May Insurance')
             ->assertSee('May Flight')
             ->assertSee('Venture X')
-            ->assertSee('Unpaid');
+            ->assertSee('Unpaid expenses')
+            ->assertSee('$1,330.00');
     }
 }

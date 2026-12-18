@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Http\Controllers;
 
+use App\Events\ContactReqCreated;
 use App\Livewire\Page\Contact;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -77,5 +79,53 @@ class VoltPublicPagesTest extends TestCase
             ->assertHasNoErrors();
 
         $this->assertDatabaseHas('contacts', $data);
+    }
+
+    #[Test]
+    public function projects_have_canonical_links_and_known_slugs_only(): void
+    {
+        $this->get(route('home'))->assertSee('Selected work')->assertSee('andromeda-720.webp')
+            ->assertSee('Skip to content')->assertSee('aria-controls="primary"', false);
+        foreach (['openbrain', 'laravel-porthole', 'travel-wallet'] as $slug) {
+            $url = route('portfolio.show', $slug);
+            $this->get($url)->assertOk()->assertSee('How it works')->assertSee('What changed')
+                ->assertSee('rel="canonical" href="'.$url.'"', false);
+        }
+        $this->get('/portfolio/travel-wallet')->assertSee('Fictional prices');
+        $this->get('/portfolio/missing')->assertNotFound();
+    }
+
+    #[Test]
+    public function the_photo_viewer_and_fit_disclosure_are_available(): void
+    {
+        $this->get(route('photo'))->assertOk()->assertSee('Enlarge Andromeda')->assertSee('Photo viewer');
+        $this->get(route('fit'))->assertOk()->assertSee('Clear resets this view only')->assertSee('Try a question');
+    }
+
+    #[Test]
+    public function overlong_contact_fields_fail_before_writing(): void
+    {
+        Livewire::test(Contact::class)
+            ->set('name', str_repeat('N', 46))
+            ->set('contact', str_repeat('a', 39).'@example.org')
+            ->set('message', 'Question')
+            ->call('submit')->assertHasErrors(['name' => 'max', 'contact' => 'max']);
+        $this->assertDatabaseCount('contacts', 0);
+    }
+
+    #[Test]
+    public function inquiries_are_rate_limited_and_broadcast_privately_without_personal_details(): void
+    {
+        Event::fake([ContactReqCreated::class]);
+        $form = Livewire::test(Contact::class);
+        $data = ['name' => 'Sam', 'contact' => 'sender@example.org', 'message' => 'Website request'];
+        for ($i = 0; $i < 5; $i++) {
+            $form->set($data)->call('submit')->assertHasNoErrors();
+        }
+        $form->set($data)->call('submit')->assertHasErrors(['message']);
+        $this->assertDatabaseCount('contacts', 5);
+        Event::assertDispatched(ContactReqCreated::class,
+            fn ($event): bool => $event->broadcastOn()->name === 'private-contacts'
+                && $event->broadcastWith() === ['id' => $event->contact->id]);
     }
 }

@@ -13,6 +13,8 @@ class LocationSearchController extends Controller
 {
     public function __invoke(Request $request, NominatimGeocoder $geocoder): JsonResponse
     {
+        abort_unless($request->user()->is_admin, 403);
+
         $validated = $request->validate([
             'q' => ['required', 'string', 'min:2', 'max:200'],
         ]);

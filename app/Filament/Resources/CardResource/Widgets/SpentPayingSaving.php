@@ -26,8 +26,8 @@ class SpentPayingSaving extends BaseWidget
     protected function getStats(): array
     {
         $thisMonthName = now()->format('M');
-        $nextMonthName = now()->addMonth()->format('M');
-        $thirdMonthName = now()->addMonths(2)->format('M');
+        $nextMonthName = now()->addMonthNoOverflow()->format('M');
+        $thirdMonthName = now()->addMonthsNoOverflow(2)->format('M');
 
         $moneyArray = self::getMoneyData();
 
@@ -45,18 +45,18 @@ class SpentPayingSaving extends BaseWidget
             Stat::make('Total Points', $totalPoints)
                 ->chart($pointsChart)
                 ->chartColor('danger'),
-            Stat::make($thisMonthName.' CC Due', self::money($moneyArray[$thisMonthName]['spent'])),
+            Stat::make($thisMonthName.' CC Due', self::money($moneyArray[$thisMonthName]['cards'])),
             Stat::make($thisMonthName.' Potential Savings', self::money($moneyArray[$thisMonthName]['potential'])),
             Stat::make('Net Worth', self::money($netWorth))
                 ->chart($netWorthChart)
                 ->chartColor('success'),
 
-            Stat::make($nextMonthName.' CC Due', self::money($moneyArray[$nextMonthName]['spent'])),
+            Stat::make($nextMonthName.' CC Due', self::money($moneyArray[$nextMonthName]['cards'])),
             self::makeUnspentStat($nextMonthName, $moneyArray[$nextMonthName]),
             Stat::make($nextMonthName.' CC Potential Save', self::money($nextPotential)),
             Stat::make($nextMonthName.' CC Projected Net Worth', self::money($netWorth + $nextPotential)),
 
-            Stat::make($thirdMonthName.' CC Due', self::money($moneyArray[$thirdMonthName]['spent'])),
+            Stat::make($thirdMonthName.' CC Due', self::money($moneyArray[$thirdMonthName]['cards'])),
             self::makeUnspentStat($thirdMonthName, $moneyArray[$thirdMonthName]),
             Stat::make($thirdMonthName.' CC Potential Save', self::money($thirdPotential)),
             Stat::make($thirdMonthName.' CC Projected Net Worth', self::money($netWorth + $nextPotential + $thirdPotential)),
@@ -115,18 +115,19 @@ class SpentPayingSaving extends BaseWidget
         return [$current['points'], $pointsChart, $current['netWorth'], $netWorthChart];
     }
 
-    public static function getMoneyData(): array
+    public static function getMoneyData(bool $currentOnly = false): array
     {
         $totalMonthIncome = User::sum('monthly_pay');
-        $thisMonthCash = Account::sumBalanceInUsd(
-            Account::forUser(User::erik())->whereType(AccountType::Checking)
-        )
-            + ($totalMonthIncome * (now()->day < 15 ? 0.5 : 0));
-        // if its before the 15th, add one paycheck ^^^
+        $owner = User::erik();
+        $checking = $owner ? Account::sumBalanceInUsd(
+            Account::forUser($owner)->whereType(AccountType::Checking)
+        ) : 0.0;
+        $expectedPay = now()->day < 15 ? $totalMonthIncome / 2 : 0.0;
+        $thisMonthCash = $checking + $expectedPay;
 
         $thisMonthName = now()->format('M');
-        $nextMonthName = now()->addMonth()->format('M');
-        $thirdMonthName = now()->addMonths(2)->format('M');
+        $nextMonthName = now()->addMonthNoOverflow()->format('M');
+        $thirdMonthName = now()->addMonthsNoOverflow(2)->format('M');
 
         $cards = Card::query()->get([
             'id',
@@ -151,6 +152,23 @@ class SpentPayingSaving extends BaseWidget
         }
 
         $loansDue = (float) LoanAgainstSavings::unpaid()->thisMonth()->sum('balance');
+        $current = [
+            $thisMonthName => [
+                'checking' => $checking,
+                'income' => $expectedPay,
+                'cards' => $thisMonthSpent,
+                'loans' => $loansDue,
+                'spent' => $thisMonthSpent + $loansDue,
+                'planned' => 0,
+                'planned_items' => [],
+                'potential' => $thisMonthCash - $thisMonthSpent - $loansDue,
+            ],
+        ];
+
+        if ($currentOnly) {
+            return $current;
+        }
+
         $nextMonthLoans = (float) LoanAgainstSavings::unpaid()->nextMonth()->sum('balance');
         $nextMonthSpent = $nextMonthCardSpent + $nextMonthLoans;
 
@@ -166,19 +184,22 @@ class SpentPayingSaving extends BaseWidget
         $thirdMonthSpent = $thirdMonthCardSpent + $thirdMonthLoans;
 
         return [
-            $thisMonthName => [
-                'spent' => $thisMonthSpent + $loansDue,
-                'planned' => 0,
-                'planned_items' => [],
-                'potential' => $thisMonthCash - $thisMonthSpent - $loansDue,
-            ],
+            ...$current,
             $nextMonthName => [
+                'checking' => null,
+                'income' => $totalMonthIncome,
+                'cards' => $nextMonthCardSpent,
+                'loans' => $nextMonthLoans,
                 'spent' => $nextMonthSpent,
                 'planned' => $planned,
                 'planned_items' => $nextPlannedItems,
                 'potential' => $totalMonthIncome - $nextMonthSpent - $planned,
             ],
             $thirdMonthName => [
+                'checking' => null,
+                'income' => $totalMonthIncome,
+                'cards' => $thirdMonthCardSpent,
+                'loans' => $thirdMonthLoans,
                 'spent' => $thirdMonthSpent,
                 'planned' => $thirdPlanned,
                 'planned_items' => $thirdPlannedItems,
@@ -292,7 +313,7 @@ class SpentPayingSaving extends BaseWidget
      */
     protected static function plannedPaymentsForNextMonth(): Collection
     {
-        $targetMonth = now()->addMonth()->startOfMonth();
+        $targetMonth = now()->addMonthNoOverflow()->startOfMonth();
 
         $oneTimeAndYearly = Payment::oneTimeUnpaid()->with(['spend', 'card'])->get()
             ->merge(Payment::yearlyUnpaidAll()->with(['spend', 'card'])->get())
@@ -313,7 +334,7 @@ class SpentPayingSaving extends BaseWidget
      */
     protected static function plannedPaymentsForThirdMonth(): Collection
     {
-        $targetMonth = now()->addMonths(2)->startOfMonth();
+        $targetMonth = now()->addMonthsNoOverflow(2)->startOfMonth();
 
         $oneTimeAndYearly = Payment::oneTimeUnpaid()->with(['spend', 'card'])->get()
             ->merge(Payment::yearlyUnpaidAll()->with(['spend', 'card'])->get())

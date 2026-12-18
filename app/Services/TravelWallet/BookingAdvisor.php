@@ -36,7 +36,7 @@ class BookingAdvisor
         $loyalty = $this->resolveLoyalty($request);
         $promos = EarningPromotion::query()->live()->get();
         $activity = $request->activityId ? Activity::query()->find($request->activityId) : null;
-        $credits = $this->expendableCredits($request, $cards, $activity);
+        $credits = $request->useCredits ? $this->expendableCredits($request, $cards, $activity) : collect();
 
         $combos = [
             ...$this->cashCombos($request, $cards, $credits, $loyalty, $promos),
@@ -197,6 +197,10 @@ class BookingAdvisor
             loyaltyPerks: $loyaltyPerks,
             reasons: $reasons,
             membershipId: $loyalty?->id,
+            meta: [
+                'cash_after' => $request->cashPrice === null ? null : $earnable,
+                'effective_cost' => $request->cashPrice === null ? null : round($earnable - $earnDollars - $perkValue, 2),
+            ],
         );
     }
 
@@ -375,6 +379,9 @@ class BookingAdvisor
             membershipId: $loyalty?->id,
             transferRouteId: $route?->id,
             meta: [
+                'cash_after' => $outOfPocket,
+                'points_cost' => round($pointsCost, 2),
+                'effective_cost' => round($outOfPocket + $pointsCost - $perkValue, 2),
                 'source_points' => $sourcePoints,
                 'points_needed' => $originalPoints * (1 - $discount),
                 'cash_saved' => $cashSaved,

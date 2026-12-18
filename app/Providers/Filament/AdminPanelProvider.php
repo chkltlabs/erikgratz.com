@@ -7,21 +7,17 @@ use App\Filament\Resources\LoanAgainstSavingsResource\Widgets\LoansDue;
 use App\Filament\Widgets\AccountWidget;
 use App\Filament\Widgets\BenefitUsageChart;
 use App\Filament\Widgets\CardWidget;
-use App\Filament\Widgets\IncomeReconciliation;
-use App\Filament\Widgets\MonthlyBudgetStatus;
 use App\Filament\Widgets\PastStatsChart;
 use App\Filament\Widgets\PendingReviewTransactions;
 use App\Filament\Widgets\PointsByProgram;
 use App\Filament\Widgets\RedemptionValueChart;
-use App\Filament\Widgets\SpendingCategoryChart;
-use App\Filament\Widgets\SpendingTrendsChart;
 use App\Filament\Widgets\SpendsThisMonth;
 use App\Filament\Widgets\UncategorizedTransactions;
 use App\Filament\Widgets\UtilityLinks;
+use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
-use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
@@ -44,16 +40,19 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->login()
+            ->profile()
+            ->multiFactorAuthentication([
+                AppAuthentication::make()->brandName('Erik Gratz')->recoverable(),
+            ], isRequired: fn (): bool => app()->isProduction())
+            ->brandName('Erik Gratz')
+            ->colors(['primary' => Color::Violet])
+            ->sidebarCollapsibleOnDesktop()
+            ->globalSearchKeyBindings(['command+k', 'ctrl+k'])
+            ->globalSearchFieldSuffix('⌘ / Ctrl K')
+            ->navigationGroups(['Money', 'Travel wallet', 'Inbox', 'SimpleFIN', 'Knowledge', 'Website', 'System'])
             ->favicon(asset('images/favicon_io/favicon-32x32.png'))
-//            ->colors([
-// //                'primary' => Color::Amber,
-//            ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\\Filament\\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\\Filament\\Pages')
-            ->pages([
-                Dashboard::class,
-            ])
-//            ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\\Filament\\Widgets')
             ->widgets([
                 UtilityLinks::class,
                 SpentPayingSaving::class,
@@ -65,12 +64,8 @@ class AdminPanelProvider extends PanelProvider
                 PastStatsChart::class,
                 BenefitUsageChart::class,
                 RedemptionValueChart::class,
-                //                IncomeReconciliation::class,
-                //                PendingReviewTransactions::class,
-                //                UncategorizedTransactions::class,
-                //                MonthlyBudgetStatus::class,
-                //                SpendingCategoryChart::class,
-                //                SpendingTrendsChart::class,
+                PendingReviewTransactions::class,
+                UncategorizedTransactions::class,
             ])
             ->middleware([
                 EncryptCookies::class,
@@ -86,13 +81,16 @@ class AdminPanelProvider extends PanelProvider
             ->authMiddleware([
                 Authenticate::class,
             ])
-//            ->sidebarWidth('12%')
             ->plugins([
                 FilamentApexChartsPlugin::make(),
             ])
             ->renderHook(
                 PanelsRenderHook::STYLES_AFTER,
                 fn (): string => view('filament.hooks.first-paint')->render(),
+            )
+            ->renderHook(
+                PanelsRenderHook::GLOBAL_SEARCH_AFTER,
+                fn (): string => view('filament.hooks.preferences')->render(),
             )
             ->viteTheme('resources/css/filament/admin/theme.css');
     }

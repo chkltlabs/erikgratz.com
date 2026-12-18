@@ -35,7 +35,7 @@ class AdminPanelFirstPaintTest extends TestCase
         $this->assertSame('on-load', BenefitUsageChart::getDefaultProperties()['lazy']);
         $this->assertSame('on-load', AccountWidget::getDefaultProperties()['lazy']);
 
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->admin()->create());
 
         $response = $this->get('/admin');
 

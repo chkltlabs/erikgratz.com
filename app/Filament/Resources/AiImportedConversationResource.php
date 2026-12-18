@@ -36,7 +36,7 @@ class AiImportedConversationResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChatBubbleLeftRight;
 
-    protected static string|UnitEnum|null $navigationGroup = 'AI';
+    protected static string|UnitEnum|null $navigationGroup = 'Knowledge';
 
     protected static ?string $navigationLabel = 'Imported chats';
 
@@ -89,7 +89,7 @@ class AiImportedConversationResource extends Resource
                             ->state(function (AiImportedConversation $record): string {
                                 return $record->messages
                                     ->map(function ($message): string {
-                                        return '**'.strtoupper($message->role->value)."**\n\n".$message->content;
+                                        return '<span id="message-'.(int) $message->sequence.'"></span>'."\n\n".'**'.strtoupper($message->role->value)."**\n\n".$message->content;
                                     })
                                     ->implode("\n\n---\n\n");
                             })

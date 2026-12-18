@@ -5,13 +5,13 @@ namespace Tests\Feature\Providers;
 use App\Models\User;
 use App\Providers\TelescopeServiceProvider;
 use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Gate;
 use Laravel\Telescope\Contracts\EntriesRepository;
 use Laravel\Telescope\EntryType;
 use Laravel\Telescope\IncomingEntry;
 use Laravel\Telescope\IncomingExceptionEntry;
 use Laravel\Telescope\Telescope;
-use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\CreatesApplication;
 
@@ -140,9 +140,12 @@ class TelescopeServiceProviderTest extends BaseTestCase
     {
         $this->registerTelescopeProvider('production');
 
-        $user = User::factory()->make(['email' => 'erik@erikgratz.com']);
+        $user = User::factory()->admin()->make(['email' => 'erik@erikgratz.com']);
 
         $this->assertTrue(Gate::forUser($user)->allows('viewTelescope'));
+
+        $user->is_admin = false;
+        $this->assertFalse(Gate::forUser($user)->allows('viewTelescope'));
     }
 
     #[Test]

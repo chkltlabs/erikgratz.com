@@ -2,22 +2,32 @@
 
 namespace App\Filament\Widgets;
 
-use App\Models\SimpleFinRule;
+use App\Filament\Concerns\LoadsOnPageLoad;
+use App\Filament\Forms\Fields\SpendAssociationField;
 use App\Models\SimpleFin\SimpleFinTransaction;
+use App\Models\SimpleFinRule;
 use Filament\Actions\Action;
+use Filament\Forms;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
-use Filament\Forms;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget as BaseWidget;
-use Illuminate\Database\Eloquent\Builder;
+use Livewire\Attributes\On;
 
 class UncategorizedTransactions extends BaseWidget
 {
+    use LoadsOnPageLoad;
+
     protected int|string|array $columnSpan = 'full';
 
-    protected static ?string $heading = 'Uncategorized Transactions';
+    protected static ?string $heading = 'Uncategorized transactions';
+
+    #[On('inbox-updated')]
+    public function refreshInbox(): void
+    {
+        $this->resetPage();
+    }
 
     public function table(Table $table): Table
     {
@@ -27,21 +37,28 @@ class UncategorizedTransactions extends BaseWidget
                     ->whereNull('spend_id')
                     ->orderByDesc('posted')
             )
+            ->emptyStateHeading('All transactions categorized')
             ->columns([
-                Tables\Columns\TextColumn::make('posted')
-                    ->date()
-                    ->sortable(),
-                Tables\Columns\TextColumn::make('amount')
-                    ->money(),
-                Tables\Columns\TextColumn::make('description'),
-                Tables\Columns\TextColumn::make('payee'),
+                Tables\Columns\Layout\Split::make([
+                    Tables\Columns\Layout\Stack::make([
+                        Tables\Columns\TextColumn::make('payee')
+                            ->weight('semibold')->wrap(),
+                        Tables\Columns\TextColumn::make('description')
+                            ->color('gray')->wrap(),
+                    ]),
+                    Tables\Columns\TextColumn::make('amount')
+                        ->money('USD')
+                        ->description(fn (SimpleFinTransaction $record): ?string => $record->posted?->format('M j, Y')),
+                ])->from('md'),
             ])
-            ->actions([
+            ->recordActions([
                 Action::make('assign')
                     ->label('Assign')
                     ->icon('heroicon-o-link')
-                    ->form([
-                        \App\Filament\Forms\Fields\SpendAssociationField::make('spend', true),
+                    ->databaseTransaction()
+                    ->after(fn () => $this->dispatch('inbox-updated'))
+                    ->schema([
+                        SpendAssociationField::make('spend', true),
                         Forms\Components\Toggle::make('create_rule')
                             ->label('Save as rule for future transactions')
                             ->live(),

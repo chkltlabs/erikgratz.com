@@ -20,8 +20,15 @@ class PhotoForm
         return $schema
             ->components([
                 TextInput::make('title')
+                    ->maxLength(255)
+                    ->helperText('Also used as the image description for screen readers.')
                     ->required(),
                 FileUpload::make('path')
+                    ->label('Photo')
+                    ->required()
+                    ->image()
+                    ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'])
+                    ->helperText('JPEG, PNG, WebP, GIF or AVIF up to 12 MB. The uploaded file will be public.')
                     ->disk('public')
                     ->directory('form-attachments')
                     ->visibility('public')

@@ -24,24 +24,17 @@ class CardWidget extends BaseWidget
     public function table(Table $table): Table
     {
         return $table
-            ->query(Card::query()->orderBy('due_date'))
+            ->query(Card::query()->orderByRaw('CASE WHEN due_date < ? THEN 1 ELSE 0 END', [today()->day])->orderBy('due_date'))
             ->paginated(false)
             ->columns([
                 TextColumn::make('name')
-                    ->description(fn (Model $record) => 'Due: '
-                        .(now()->setDay($record->due_date)->isPast()
-                            ? now()->addMonth()->setDay($record->due_date)->shortAbsoluteDiffForHumans()
-                            : now()->setDay($record->due_date)->shortAbsoluteDiffForHumans()
-                        )
-                        .', Upd: '
-                        .$record->updated_at->shortRelativeDiffForHumans(),
-                        'below')
-                    ->color(fn (Model $record) => match (true) {
-                        $record->due_date == now()->day => 'success',
-                        $record->due_date > now()->day => 'info',
-                        default => 'default'
+                    ->description(function (Model $record): string {
+                        $month = $record->due_date < today()->day ? today()->addMonthNoOverflow() : today();
+                        $date = $month->day(min($record->due_date, $month->daysInMonth));
 
-                    }),
+                        return 'Due '.($date->isToday() ? 'today' : $date->format('M j')).' · Updated '.$record->updated_at->shortRelativeDiffForHumans();
+                    })
+                    ->color(fn (Model $record): ?string => min($record->due_date, today()->daysInMonth) === today()->day ? 'warning' : null),
 
                 $this->mathInputColumn('balance')
                     ->summarize(Sum::make()->money()->label('')),

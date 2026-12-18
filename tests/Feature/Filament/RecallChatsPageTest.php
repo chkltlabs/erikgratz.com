@@ -7,6 +7,7 @@ namespace Tests\Feature\Filament;
 use App\Ai\Agents\AdminRecallAgent;
 use App\Enums\AiImportStatus;
 use App\Filament\Pages\RecallChats;
+use App\Filament\Resources\AiImportedConversationResource;
 use App\Jobs\ProcessImportedConversation;
 use App\Models\User;
 use App\Services\Ai\FrontierChatImporter;
@@ -22,7 +23,7 @@ class RecallChatsPageTest extends TestCase
     #[Test]
     public function ask_appends_user_and_recall_turns(): void
     {
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->admin()->create());
 
         AdminRecallAgent::fake(fn (string $prompt): string => 'From imported chats: the neon octopus.');
         Embeddings::fake(function (EmbeddingsPrompt $prompt): array {
@@ -44,10 +45,15 @@ class RecallChatsPageTest extends TestCase
         (new ProcessImportedConversation($conversation->id))->handle(app(FrontierChatIndexer::class));
         $this->assertTrue($conversation->fresh()->status->is(AiImportStatus::Ready));
 
+        $this->get(AiImportedConversationResource::getUrl('view', ['record' => $conversation]))
+            ->assertOk()->assertSee('id="message-1"', false);
+
         Livewire::test(RecallChats::class)
             ->fillForm(['question' => 'What guards the cobalt archive?'])
             ->call('ask')
             ->assertSuccessful()
+            ->assertSee('Secret project chat')
+            ->assertSee('#message-1', false)
             ->assertSet('transcript', function (array $transcript): bool {
                 return count($transcript) === 2
                     && $transcript[0]['role'] === 'user'

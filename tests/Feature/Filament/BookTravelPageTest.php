@@ -61,6 +61,8 @@ class BookTravelPageTest extends TestCase
                     && array_key_exists('loyalty_perks', $first);
             })
             ->assertSee('Top combos')
+            ->assertSee('Effective cost')
+            ->assertSee('Cash after credits')
             ->assertSee('Sapphire')
             ->assertSee('fi-in-repeatable', escape: false)
             ->assertDontSee('credit_perks_summary');

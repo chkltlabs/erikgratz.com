@@ -33,9 +33,9 @@ class ContactStoreRequest extends FormRequest
     public static function rulesArray(): array
     {
         return [
-            'contact' => new EmailOrPhoneRule,
-            'name' => 'required|string',
-            'message' => 'required|string',
+            'contact' => ['required', 'string', 'max:45', new EmailOrPhoneRule],
+            'name' => 'required|string|max:45',
+            'message' => 'required|string|max:5000',
         ];
     }
 }

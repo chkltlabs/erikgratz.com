@@ -6,6 +6,7 @@ use App\Enums\CurrencyCode;
 use App\Enums\Period;
 use App\Models\Traits\GetsDumped;
 use App\Services\Currency\ExchangeRateService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -25,6 +26,7 @@ class Payment extends Model
         return [
             'paid_on' => 'date',
             'is_paid' => 'boolean',
+            'confirmed_cycle' => 'date',
             'currency' => CurrencyCode::class,
         ];
     }
@@ -130,6 +132,58 @@ class Payment extends Model
         ]);
     }
 
+    public function scopeForPaymentCheck(Builder $query): void
+    {
+        $query->whereNotNull('paid_on')->where(function ($due): void {
+            $due->where(fn ($once) => $once->oneTimeDueThisMonth())
+                ->orWhere(fn ($late) => $late->oneTimeUnpaid()->whereDate('paid_on', '<', today()))
+                ->orWhere(function ($repeat): void {
+                    $repeat->where(fn ($cycle) => $cycle->where(fn ($monthly) => $monthly->monthly())
+                        ->orWhere(fn ($yearly) => $yearly->yearlyDueThisMonth()))
+                        ->whereDate('paid_on', '<=', today()->endOfMonth())
+                        ->whereHasMorph('spend', PeriodicSpend::class, fn ($spend) => $spend
+                            ->where(fn ($q) => $q->whereNull('start_date')->orWhereDate('start_date', '<=', today()->endOfMonth()))
+                            ->where(fn ($q) => $q->whereNull('end_date')->orWhereDate('end_date', '>=', today()->startOfMonth())));
+                });
+        });
+    }
+
+    public function scheduledDate(): Carbon
+    {
+        if ($this->spend_type === (new PeriodicSpend)->getMorphClass()) {
+            return today()->day(min($this->paid_on->day, today()->daysInMonth));
+        }
+
+        return $this->paid_on;
+    }
+
+    public function isConfirmed(): bool
+    {
+        return $this->is_paid || $this->confirmed_cycle?->isSameMonth($this->scheduledDate());
+    }
+
+    public function paymentStatus(): string
+    {
+        return match (true) {
+            $this->isConfirmed() => 'Confirmed',
+            $this->scheduledDate()->isBefore(today()) => 'Past due · Unconfirmed',
+            $this->scheduledDate()->isToday() => 'Due today',
+            default => 'Upcoming',
+        };
+    }
+
+    public function confirmPayment(): void
+    {
+        if ($this->spend_type === (new PeriodicSpend)->getMorphClass()) {
+            // A recurring amount is a template. Confirm just this occurrence.
+            $this->confirmed_cycle = $this->scheduledDate();
+        } else {
+            $this->is_paid = true;
+        }
+
+        $this->save();
+    }
+
     public function scopeOneTimeDueThisMonth($query)
     {
         return $query
@@ -142,8 +196,8 @@ class Payment extends Model
     {
         return $query
             ->whereMorphedTo('spend', Spend::class)
-            ->whereMonth('paid_on', now()->addMonth()->month)
-            ->whereYear('paid_on', now()->addMonth()->year);
+            ->whereMonth('paid_on', now()->addMonthNoOverflow()->month)
+            ->whereYear('paid_on', now()->addMonthNoOverflow()->year);
     }
 
     public function scopeOneTimeUnpaidDueThisMonth($query)
@@ -159,8 +213,8 @@ class Payment extends Model
     {
         return $query
             ->whereMorphedTo('spend', Spend::class)
-            ->whereMonth('paid_on', now()->addMonth()->month)
-            ->whereYear('paid_on', now()->addMonth()->year)
+            ->whereMonth('paid_on', now()->addMonthNoOverflow()->month)
+            ->whereYear('paid_on', now()->addMonthNoOverflow()->year)
             ->where('is_paid', false);
     }
 
@@ -173,6 +227,7 @@ class Payment extends Model
     public function scopeMonthlyUnpaid($query)
     {
         return $query
+            ->where(fn ($cycle) => $cycle->whereNull('confirmed_cycle')->orWhereDate('confirmed_cycle', '<', today()->startOfMonth()))
             ->whereMorphRelation('spend', PeriodicSpend::class, 'period', '=', Period::Monthly)
             ->where('is_paid', false)
             ->whereNotNull('paid_on')
@@ -212,7 +267,7 @@ class Payment extends Model
         return $query
             ->whereMorphRelation('spend', PeriodicSpend::class, 'period', '=', Period::Yearly)
             ->whereNotNull('paid_on')
-            ->whereMonth('paid_on', '=', now()->addMonth()->month);
+            ->whereMonth('paid_on', '=', now()->addMonthNoOverflow()->month);
     }
 
     public function scopeYearlyUnpaidAll($query)

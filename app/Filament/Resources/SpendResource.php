@@ -2,43 +2,41 @@
 
 namespace App\Filament\Resources;
 
-use Filament\Schemas\Components\Flex;
-use Filament\Schemas\Components\Grid;
-use Filament\Actions\EditAction;
-use Filament\Schemas\Schema;
-use Filament\Actions\CreateAction;
-use App\Filament\Resources\SpendResource\Pages\ListSpends;
-use App\Filament\Resources\SpendResource\Pages\CreateSpend;
-use App\Filament\Resources\SpendResource\Pages\EditSpend;
 use App\Enums\SpendSubtype;
 use App\Enums\SpendType;
-use App\Filament\Resources;
-use App\Models\Card;
+use App\Filament\Resources\SpendResource\Pages\CreateSpend;
+use App\Filament\Resources\SpendResource\Pages\EditSpend;
+use App\Filament\Resources\SpendResource\Pages\ListSpends;
+use App\Filament\Resources\SpendResource\RelationManagers\TransactionsRelationManager as SpendTransactionsRelationManager;
 use App\Models\Spend;
-use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Repeater;
+use Filament\Actions\CreateAction;
+use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Flex;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Schema;
 use Filament\Tables\Columns\Summarizers\Summarizer;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder;
-use App\Filament\Resources\SpendResource\RelationManagers\TransactionsRelationManager as SpendTransactionsRelationManager;
 
 class SpendResource extends Resource
 {
+    protected static string|\UnitEnum|null $navigationGroup = 'Money';
+
     protected static ?string $model = Spend::class;
 
     protected static ?string $slug = 'spends';
 
     protected static ?string $recordTitleAttribute = 'name';
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-currency-dollar';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-currency-dollar';
 
-    protected static ?string $navigationParentItem = 'Activities';
+    protected static ?string $navigationLabel = 'One-time expenses';
 
     public static function formSchema($includeActivity = false): array
     {
@@ -76,11 +74,11 @@ class SpendResource extends Resource
                     ->required(),
                 Toggle::make('is_income'),
             ])->columnSpanFull(),
-//            Grid::make(1)->schema([
-                Spend::paymentFilamentFormComponent()
-                    ->columnSpanFull()
-                    ->grid(['xs' => 1, 'md' => 2]),
-//            ]),
+            //            Grid::make(1)->schema([
+            Spend::paymentFilamentFormComponent()
+                ->columnSpanFull()
+                ->grid(['xs' => 1, 'md' => 2]),
+            //            ]),
         ];
     }
 

@@ -36,9 +36,13 @@ use Filament\Tables\Table;
 
 class CardResource extends Resource
 {
+    protected static string|\UnitEnum|null $navigationGroup = 'Money';
+
     protected static ?string $model = Card::class;
 
-    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-rectangle-stack';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-credit-card';
+
+    protected static ?string $navigationLabel = 'Cards';
 
     public static function form(Schema $schema): Schema
     {

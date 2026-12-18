@@ -1,21 +1,21 @@
 <x-filament-widgets::widget>
-    <nav aria-label="Utilities" class="flex flex-wrap items-center gap-2">
-        @foreach ($links as $link)
-            <x-filament::button
-                :tag="$link['url'] ? 'a' : 'span'"
-                :href="$link['url']"
-                :target="$link['external'] ? '_blank' : null"
-                :rel="$link['external'] ? 'noopener noreferrer' : null"
-                color="gray"
-                :badge="$link['status_label']"
-                :badge-color="$link['badge_color']"
-                :tooltip="$link['tooltip']"
-                :loading-indicator="false"
-                size="sm"
-                outlined
-            >
-                {{ $link['label'] }}
-            </x-filament::button>
-        @endforeach
-    </nav>
+    <div class="eg-panel eg-services">
+        <h2 class="eg-health"><x-heroicon-o-signal/> System health</h2>
+        <nav aria-label="Utilities">
+            @foreach ($links as $link)
+                @if($link['url'])
+                    <a href="{{ $link['url'] }}" title="{{ $link['tooltip'] }}" @if($link['external']) target="_blank" rel="noopener noreferrer" @endif>
+                @else
+                    <span title="{{ $link['tooltip'] }}">
+                @endif
+                    {{ $link['label'] }}
+                    <small data-state="{{ $link['status'] }}">{{ $link['status_label'] ?? 'Logs' }}</small>
+                @if($link['url'])
+                    </a>
+                @else
+                    </span>
+                @endif
+            @endforeach
+        </nav>
+    </div>
 </x-filament-widgets::widget>
