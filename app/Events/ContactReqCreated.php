@@ -3,8 +3,8 @@
 namespace App\Events;
 
 use App\Models\Contact;
-use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
@@ -28,18 +28,13 @@ class ContactReqCreated implements ShouldBroadcast
         $this->contact = $contact;
     }
 
-    /**
-     * Get the channels the event should broadcast on.
-     *
-     * @return Channel|array
-     */
-    public function broadcastOn()
+    public function broadcastOn(): PrivateChannel
     {
-        return new Channel('contacts');
+        return new PrivateChannel('contacts');
     }
 
     public function broadcastWith()
     {
-        return ['name' => $this->contact->name];
+        return ['id' => $this->contact->getKey()];
     }
 }

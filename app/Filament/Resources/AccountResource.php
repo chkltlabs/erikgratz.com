@@ -24,9 +24,13 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 
 class AccountResource extends Resource
 {
+    protected static string|\UnitEnum|null $navigationGroup = 'Money';
+
     protected static ?string $model = Account::class;
 
-    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-rectangle-stack';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-building-library';
+
+    protected static ?string $navigationLabel = 'Accounts';
 
     public static function form(Schema $schema): Schema
     {
@@ -87,7 +91,7 @@ class AccountResource extends Resource
         return $table
             ->columns([
                 TextInputColumn::make('display_name')
-                ->placeholder(fn (Account $record) => $record->name ?? 'No display name'),
+                    ->placeholder(fn (Account $record) => $record->name ?? 'No display name'),
                 TextColumn::make('currency')
                     ->badge()
                     ->toggleable(),

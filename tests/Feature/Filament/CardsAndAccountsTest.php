@@ -6,12 +6,12 @@ use App\Filament\Resources\AccountResource;
 use App\Filament\Resources\CardResource;
 use App\Models\Account;
 use App\Models\Card;
-use App\Models\User;
 use App\Models\SimpleFin\SimpleFinAccount;
 use App\Models\SimpleFin\SimpleFinOrganization;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 
 class CardsAndAccountsTest extends TestCase
 {
@@ -21,7 +21,7 @@ class CardsAndAccountsTest extends TestCase
     {
         parent::setUp();
 
-        $user = User::factory()->create();
+        $user = User::factory()->admin()->create();
         $this->actingAs($user);
     }
 

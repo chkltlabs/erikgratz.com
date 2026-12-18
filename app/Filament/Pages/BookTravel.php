@@ -17,6 +17,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
@@ -71,7 +72,11 @@ class BookTravel extends Page
 
     public function mount(): void
     {
+        $activity = request()->filled('activity_id') ? Activity::find(request()->integer('activity_id')) : null;
         $this->form->fill([
+            'activity_id' => $activity?->id,
+            'destination' => $activity?->location_name,
+            'use_credits' => true,
             'category' => BookingCategory::Flight,
             'cabin' => BookingCabin::Economy,
         ]);
@@ -105,6 +110,15 @@ class BookTravel extends Page
                         ->options(BookingCabin::asSelectArray())
                         ->default(BookingCabin::Economy)
                         ->required(),
+                    Toggle::make('use_credits')
+                        ->label('Apply eligible credits')
+                        ->default(true)
+                        ->live()
+                        ->afterStateUpdated(function (): void {
+                            if ($this->ranking !== []) {
+                                $this->rank(app(BookingAdvisor::class), app(BookingExplainer::class));
+                            }
+                        }),
                     Repeater::make('award_quotes')
                         ->schema([
                             TextInput::make('points_program')->required(),
@@ -132,6 +146,8 @@ class BookTravel extends Page
                             ->submit('rank'),
                         Action::make('explain')
                             ->label('Explain ranking')
+                            ->requiresConfirmation()
+                            ->modalDescription('This sends the quotes, card details, memberships and points balances to the AI provider for an explanation.')
                             ->color('gray')
                             ->disabled(fn (): bool => $this->ranking === [])
                             ->action('explain'),
@@ -151,20 +167,29 @@ class BookTravel extends Page
                         ->live(),
                 ]),
             Section::make('Top combos')
+                ->description('Effective cost adds the value of points spent to cash after credits, then subtracts rewards and perks. Ranking also considers welcome bonuses.')
                 ->visible(fn (): bool => $this->ranking !== [])
                 ->schema([
                     RepeatableEntry::make('ranking')
                         ->hiddenLabel()
                         ->contained()
                         ->state(fn (): array => $this->ranking)
-                        ->columns(4)
+                        ->grid(['xl' => 2])
+                        ->columns(2)
                         ->schema([
                             TextEntry::make('headline')
                                 ->hiddenLabel()
                                 ->weight(FontWeight::Bold)
                                 ->columnSpan(2),
+                            TextEntry::make('cash_after')
+                                ->label('Cash after credits')
+                                ->money('USD')->placeholder('Add a cash quote'),
+                            TextEntry::make('effective_cost')
+                                ->label('Effective cost')
+                                ->money('USD')->placeholder('—')
+                                ->weight(FontWeight::Bold),
                             TextEntry::make('dollar_value')
-                                ->label('Value')
+                                ->label('Ranking value')
                                 ->money('USD')
                                 ->badge(),
                             TextEntry::make('channel_label')
@@ -255,6 +280,8 @@ class BookTravel extends Page
     private function comboDisplay(BookingCombo $row): array
     {
         $data = $row->toArray();
+        $data['cash_after'] = $row->meta['cash_after'] ?? null;
+        $data['effective_cost'] = $row->meta['effective_cost'] ?? null;
         $data['credits_summary'] = collect($data['credits'] ?? [])
             ->map(fn (array $credit): string => $credit['name'].' ($'.number_format($credit['applied'], 0).')')
             ->implode(', ');
@@ -291,6 +318,7 @@ class BookTravel extends Page
             vendor: $state['vendor'] ?? null,
             destination: $state['destination'] ?? null,
             cashPrice: isset($state['cash_price']) ? (float) $state['cash_price'] : null,
+            useCredits: (bool) ($state['use_credits'] ?? true),
             awardQuotes: array_values($state['award_quotes'] ?? []),
             loyaltyMembershipId: $includeLoyalty ? $this->selectedLoyaltyMembershipId : null,
             cabin: BookingCabin::fromValue($state['cabin'] ?? BookingCabin::Economy),

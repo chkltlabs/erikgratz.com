@@ -2,23 +2,38 @@
 
 namespace App\Filament\Widgets;
 
-use App\Models\SimpleFinRule;
+use App\Filament\Concerns\LoadsOnPageLoad;
+use App\Filament\Forms\Fields\SpendAssociationField;
 use App\Models\SimpleFin\SimpleFinTransaction;
+use App\Models\SimpleFinRule;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
+use Filament\Forms;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
-use Filament\Forms;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget as BaseWidget;
-use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
+use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 
 class PendingReviewTransactions extends BaseWidget
 {
+    use LoadsOnPageLoad;
+
     protected int|string|array $columnSpan = 'full';
 
-    protected static ?string $heading = 'Transactions Pending Review';
+    #[Locked]
+    public ?string $lastConfirmed = null;
+
+    protected static ?string $heading = 'Suggested matches';
+
+    #[On('inbox-updated')]
+    public function refreshInbox(): void
+    {
+        $this->resetPage();
+    }
 
     public function table(Table $table): Table
     {
@@ -28,28 +43,52 @@ class PendingReviewTransactions extends BaseWidget
                     ->whereNotNull('spend_id')
                     ->where('is_confirmed', false)
             )
-            ->columns([
-                Tables\Columns\TextColumn::make('posted')
-                    ->date()
-                    ->sortable(),
-                Tables\Columns\TextColumn::make('amount')
-                    ->money(),
-                Tables\Columns\TextColumn::make('description'),
-                Tables\Columns\TextColumn::make('payee'),
-                Tables\Columns\TextColumn::make('spend.display_name')
-                    ->label('Suggested Match'),
+            ->defaultSort('posted', 'desc')
+            ->headerActions([
+                Action::make('undoConfirm')
+                    ->label('Undo last confirmation')
+                    ->visible(fn (): bool => $this->lastConfirmed !== null)
+                    ->action(function (): void {
+                        SimpleFinTransaction::query()->whereKey($this->lastConfirmed)
+                            ->where('is_confirmed', true)->whereNotNull('spend_id')
+                            ->update(['is_confirmed' => false]);
+                        $this->lastConfirmed = null;
+                        $this->dispatch('inbox-updated');
+                    }),
             ])
-            ->actions([
+            ->emptyStateHeading('No matches waiting for review')
+            ->columns([
+                Tables\Columns\Layout\Split::make([
+                    Tables\Columns\Layout\Stack::make([
+                        Tables\Columns\TextColumn::make('payee')
+                            ->weight('semibold')->wrap(),
+                        Tables\Columns\TextColumn::make('description')
+                            ->color('gray')->wrap(),
+                    ]),
+                    Tables\Columns\TextColumn::make('amount')
+                        ->money('USD')
+                        ->description(fn (SimpleFinTransaction $record): ?string => $record->posted?->format('M j, Y')),
+                    Tables\Columns\TextColumn::make('spend.display_name')
+                        ->prefix('Suggested · ')->wrap()->color('primary'),
+                ])->from('md'),
+            ])
+            ->recordActions([
                 Action::make('confirm')
                     ->label('Confirm')
                     ->icon('heroicon-o-check-circle')
                     ->color('success')
-                    ->action(fn (SimpleFinTransaction $record) => $record->update(['is_confirmed' => true])),
+                    ->action(function (SimpleFinTransaction $record): void {
+                        $record->update(['is_confirmed' => true]);
+                        $this->lastConfirmed = $record->getKey();
+                        $this->dispatch('inbox-updated');
+                    }),
                 Action::make('assign')
                     ->label('Re-assign')
                     ->icon('heroicon-o-pencil')
-                    ->form([
-                        \App\Filament\Forms\Fields\SpendAssociationField::make('spend', true),
+                    ->databaseTransaction()
+                    ->after(fn () => $this->dispatch('inbox-updated'))
+                    ->schema([
+                        SpendAssociationField::make('spend', true),
                         Forms\Components\Toggle::make('create_rule')
                             ->label('Save as rule for future transactions')
                             ->live(),
@@ -86,6 +125,7 @@ class PendingReviewTransactions extends BaseWidget
                     }),
                 Action::make('reject')
                     ->label('Reject')
+                    ->after(fn () => $this->dispatch('inbox-updated'))
                     ->icon('heroicon-o-x-circle')
                     ->color('danger')
                     ->action(fn (SimpleFinTransaction $record) => $record->update([
@@ -96,9 +136,11 @@ class PendingReviewTransactions extends BaseWidget
             ->bulkActions([
                 BulkAction::make('confirm_selected')
                     ->label('Confirm Selected')
+                    ->requiresConfirmation()
+                    ->after(fn () => $this->dispatch('inbox-updated'))
                     ->icon('heroicon-o-check-circle')
                     ->color('success')
-                    ->action(fn (\Illuminate\Support\Collection $records) => $records->each->update(['is_confirmed' => true])),
+                    ->action(fn (Collection $records) => $records->each->update(['is_confirmed' => true])),
             ]);
     }
 }

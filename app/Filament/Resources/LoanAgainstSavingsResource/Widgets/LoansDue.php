@@ -19,7 +19,7 @@ class LoansDue extends BaseWidget
     {
         return $table
             ->query(
-                LoanAgainstSavings::query()
+                LoanAgainstSavings::query()->orderBy('is_paid')->orderBy('paid_on')
             )
             ->columns([
                 TextColumn::make('reason'),
@@ -29,7 +29,7 @@ class LoansDue extends BaseWidget
                 TextColumn::make('paid_on')
                     ->date()
                     ->sortable(),
-                ToggleColumn::make('is_paid'),
+                ToggleColumn::make('is_paid')->afterStateUpdated(fn () => $this->dispatch('payment-updated')),
             ])
             ->paginated(false);
     }

@@ -13,7 +13,7 @@ class LoanAgainstSavings extends Model
     public $timestamps = false;
 
     protected $fillable = [
-        'balance','reason','loan_date','is_paid','paid_on','card_id'
+        'balance', 'reason', 'loan_date', 'is_paid', 'paid_on', 'card_id',
     ];
 
     protected $casts = [
@@ -29,14 +29,14 @@ class LoanAgainstSavings extends Model
 
     public function scopeNextMonth($query)
     {
-        return $query->whereMonth('paid_on', now()->addMonth()->month)
-            ->whereYear('paid_on', now()->addMonth()->year);
+        return $query->whereMonth('paid_on', now()->addMonthNoOverflow()->month)
+            ->whereYear('paid_on', now()->addMonthNoOverflow()->year);
     }
 
     public function scopeThirdMonth($query)
     {
-        return $query->whereMonth('paid_on', now()->addMonths(2)->month)
-            ->whereYear('paid_on', now()->addMonths(2)->year);
+        return $query->whereMonth('paid_on', now()->addMonthsNoOverflow(2)->month)
+            ->whereYear('paid_on', now()->addMonthsNoOverflow(2)->year);
     }
 
     public function scopeUnpaid($query)

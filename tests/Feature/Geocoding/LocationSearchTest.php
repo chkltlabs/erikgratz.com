@@ -27,7 +27,7 @@ class LocationSearchTest extends TestCase
 
     public function test_validates_query(): void
     {
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->admin()->create());
 
         $this->getJson(route('admin.location-search', ['q' => 'a']))
             ->assertStatus(422);
@@ -46,7 +46,7 @@ class LocationSearchTest extends TestCase
             ], 200),
         ]);
 
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->admin()->create());
 
         $this->getJson(route('admin.location-search', ['q' => 'Berlin']))
             ->assertOk()
@@ -85,7 +85,7 @@ class LocationSearchTest extends TestCase
             'nominatim.openstreetmap.org/*' => Http::response('error', 500),
         ]);
 
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->admin()->create());
 
         $this->getJson(route('admin.location-search', ['q' => 'Nowhere']))
             ->assertStatus(502)

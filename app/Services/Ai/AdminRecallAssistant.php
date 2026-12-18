@@ -19,7 +19,7 @@ class AdminRecallAssistant
     ) {}
 
     /**
-     * @return array{answer: string, citations: list<string>, session_id: int}
+     * @return array{answer: string, citations: list<string>, sources: list<array{label: string, conversation: int, sequence: int}>, session_id: int}
      */
     public function ask(string $question, ?int $sessionId = null, ?int $userId = null): array
     {
@@ -36,6 +36,14 @@ class AdminRecallAssistant
             static fn (array $hit): string => $hit['citation'],
             $hits,
         )));
+
+        $sources = collect($hits)
+            ->filter(fn (array $hit): bool => isset($hit['chunk']->document->imported_conversation_id))
+            ->map(fn (array $hit): array => [
+                'label' => $hit['citation'],
+                'conversation' => (int) $hit['chunk']->document->imported_conversation_id,
+                'sequence' => (int) ($hit['chunk']->metadata['sequence_start'] ?? 1),
+            ])->unique()->values()->all();
 
         $answer = $this->agent->ask(
             "Retrieved excerpts:\n\n{$context}\n\nQuestion:\n{$question}",
@@ -59,6 +67,7 @@ class AdminRecallAssistant
         return [
             'answer' => $answer,
             'citations' => $citations,
+            'sources' => $sources,
             'session_id' => $session->id,
         ];
     }

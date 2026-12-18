@@ -2,19 +2,21 @@
 
 namespace App\Livewire\Page;
 
-use Livewire\Attributes\{Computed, Layout, Title};
+use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\Cache;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Layout;
 use Livewire\Component;
 
 #[Layout('livewire.components.layouts.app', ['pageTitle' => self::TITLE])]
 class Photo extends Component
 {
     public const TITLE = 'Photo';
-//    #[Title('Photography')]
 
     #[Computed]
     public function photos(): array
     {
-        return \Illuminate\Support\Facades\Cache::remember(
+        return Cache::remember(
             'photos.all',
             3600,
             fn () => \App\Models\Photo::all()->map(fn ($p) => $p->toArray())->toArray()
@@ -25,13 +27,14 @@ class Photo extends Component
     public function tags(): array
     {
         $photos = $this->photos();
-        $tags = array_unique(array_merge(...array_column($photos, 'tags')));
+        $tags = array_unique(array_merge(...array_filter(array_column($photos, 'tags'), 'is_array')));
+
         return array_merge(['all'], $tags);
     }
 
     public string $selectedTag = 'all';
 
-    public function filterByTag($tag)
+    public function filterByTag(string $tag): void
     {
         $this->selectedTag = $tag;
     }
@@ -43,12 +46,12 @@ class Photo extends Component
             return $this->photos();
         }
 
-        return array_filter($this->photos(), function($photo) {
-            return in_array($this->selectedTag, $photo['tags']);
+        return array_filter($this->photos(), function ($photo) {
+            return in_array($this->selectedTag, $photo['tags'] ?? [], true);
         });
     }
 
-    public function render()
+    public function render(): View
     {
         return view('livewire.page.photo');
     }

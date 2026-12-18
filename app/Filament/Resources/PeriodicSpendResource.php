@@ -2,42 +2,39 @@
 
 namespace App\Filament\Resources;
 
-use Filament\Schemas\Schema;
-use Filament\Schemas\Components\Grid;
-use Filament\Actions\EditAction;
-use Filament\Tables\Filters\SelectFilter;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
-use App\Filament\Resources\PeriodicSpendResource\Pages\ListPeriodicSpends;
-use App\Filament\Resources\PeriodicSpendResource\Pages\CreatePeriodicSpend;
-use App\Filament\Resources\PeriodicSpendResource\Pages\EditPeriodicSpend;
 use App\Enums\Period;
 use App\Enums\SpendSubtype;
 use App\Enums\SpendType;
-use App\Filament\Resources\PeriodicSpendResource\Pages;
-use App\Models\Card;
+use App\Filament\Resources\PeriodicSpendResource\Pages\CreatePeriodicSpend;
+use App\Filament\Resources\PeriodicSpendResource\Pages\EditPeriodicSpend;
+use App\Filament\Resources\PeriodicSpendResource\Pages\ListPeriodicSpends;
 use App\Models\PeriodicSpend;
-use App\Models\Spend;
-use Filament\Forms;
-use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Repeater;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
-use Filament\Tables;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Schema;
 use Filament\Tables\Columns\Summarizers\Summarizer;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder;
 use Malzariey\FilamentDaterangepickerFilter\Fields\DateRangePicker;
 
 class PeriodicSpendResource extends Resource
 {
+    protected static string|\UnitEnum|null $navigationGroup = 'Money';
+
     protected static ?string $model = PeriodicSpend::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-rectangle-stack';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-arrow-path';
+
+    protected static ?string $navigationLabel = 'Recurring expenses';
 
     public static function form(Schema $schema): Schema
     {
@@ -99,7 +96,7 @@ class PeriodicSpendResource extends Resource
                     ->summarize(Summarizer::make()
                         ->money('USD')
                         ->using(
-                            fn (\Illuminate\Database\Query\Builder $query) => (clone $query)
+                            fn (Builder $query) => (clone $query)
                                 ->where('periodic_spends.is_income', false)
                                 ->where('payments.spend_type', getMorphAliasForClass(PeriodicSpend::class))
                                 ->where('periodic_spends.period', Period::Yearly)

@@ -1,105 +1,36 @@
-<div>
-    <div class="w-full p-12">
-        <div class="header flex items-end justify-between mb-8">
-            <div class="title">
-                <p class="text-4xl font-bold text-purple-600 mb-4">
-                    Photography
-                </p>
-                <p class="text-2xl font-light text-gray-400">
-                    Light & magic...
-                </p>
-            </div>
-        </div>
-
-        <!-- Tag Filter -->
-        <div class="mb-8">
-            <div class="flex flex-wrap gap-2">
-                @foreach($this->tags as $tag)
-                    <button
-                        wire:click="filterByTag('{{ $tag }}')"
-                        class="px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 {{ $selectedTag === $tag ? 'bg-purple-600 text-white' : 'bg-gray-800 text-gray-300 hover:bg-gray-700' }}">
-                        {{ ucfirst($tag) }}
-                    </button>
-                @endforeach
-            </div>
-        </div>
-
-        <!-- Photo Gallery Grid -->
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            @foreach($this->filteredPhotos() as $photo)
-                <div class="bg-gray-800 rounded-lg overflow-hidden shadow-lg hover:shadow-2xl transition-all duration-300 transform hover:scale-105">
-                    <div class="aspect-w-16 aspect-h-9 bg-gray-700">
-                        <img
-                            src="{{ $photo['url'] }}"
-                            alt="{{ $photo['title'] }}"
-                            class="w-full h-64 object-cover cursor-pointer"
-                            onclick="openLightbox('{{ $photo['url'] }}', '{{ $photo['title'] }}', '{{ $photo['description'] }}')"
-                        />
-                    </div>
-                    <div class="p-4">
-                        <h3 class="text-lg font-semibold text-gray-100 mb-2">{{ $photo['title'] }}</h3>
-                        <p class="text-gray-400 text-sm mb-3">{{ $photo['description'] }}</p>
-                        <div class="flex flex-wrap gap-2">
-                            @foreach($photo['tags'] as $tag)
-                                <span class="inline-block px-2 py-1 bg-purple-900/30 text-purple-300 text-xs rounded-md border border-purple-700">
-                                    {{ ucfirst($tag) }}
-                                </span>
-                            @endforeach
-                        </div>
-                    </div>
-
-                </div>
+<div class="page" x-data="{ image: '', title: '', zoom: false, show(url, title) { this.image = url; this.title = title; this.zoom = false; this.$refs.viewer.showModal() } }">
+    <span class="mono">Photography / M31</span>
+    <h1>Three hours of light</h1>
+    <p class="lead">From Sarandë, Albania, I tracked Andromeda through more than 1,000 long exposures. I stacked and aligned them in PixInsight to bring the dust lanes into view.</p>
+    <button class="plate" type="button" @click="show(@js(asset('images/webp/andromeda-2400.webp')), 'M31 Andromeda')" aria-label="Enlarge Andromeda">
+        <img src="{{ asset('images/webp/andromeda-1440.webp') }}" srcset="{{ asset('images/webp/andromeda-720.webp') }} 720w, {{ asset('images/webp/andromeda-1440.webp') }} 1440w, {{ asset('images/webp/andromeda-2400.webp') }} 2400w" sizes="(max-width: 720px) 94vw, 1100px" width="2457" height="1593" alt="M31 Andromeda, a pale spiral galaxy surrounded by stars">
+    </button>
+    <div class="section-title"><span>Sony a7CR · 200 mm · MSM Nomad</span><span class="mono">February 2026</span></div>
+    @php($others = collect($this->photos)->reject(fn ($photo) => $photo['title'] === 'M31 Andromeda'))
+    @if($others->count() > 1)
+        <div class="actions">
+            @foreach (array_unique(['all', ...$others->pluck('tags')->flatten()->filter()->all()]) as $tag)
+                <button type="button" class="secondary" aria-pressed="{{ $selectedTag === $tag ? 'true' : 'false' }}" wire:click="filterByTag({{ Js::from($tag) }})">{{ ucfirst($tag) }}</button>
             @endforeach
         </div>
-
-        @if(empty($this->filteredPhotos))
-            <div class="text-center py-12">
-                <p class="text-gray-400 text-lg">No photos found in this tag.</p>
-            </div>
-        @endif
+    @endif
+    <div class="gallery">
+        @foreach ($this->filteredPhotos as $photo)
+            @continue ($photo['title'] === 'M31 Andromeda')
+            <figure wire:key="photo-{{ $photo['id'] }}">
+                <button class="plate" @click="show(@js($photo['url']), @js($photo['title']))">
+                    <img src="{{ $photo['url'] }}" alt="{{ $photo['title'] }}" loading="lazy">
+                </button>
+                <figcaption><h2>{{ $photo['title'] }}</h2><p>{{ $photo['description'] }}</p></figcaption>
+            </figure>
+        @endforeach
     </div>
-
-    <!-- Lightbox Modal -->
-    <div id="lightbox" class="fixed inset-0 bg-black/70 hidden z-50 flex items-center justify-center p-4">
-        <div class="relative max-w-4xl max-h-full">
-            <button onclick="closeLightbox()" class="absolute top-4 right-4 text-white text-2xl hover:text-gray-300 z-10">
-                ×
-            </button>
-            <img id="lightbox-image" src="" alt="" class="max-w-full max-h-screen object-contain">
-            <div class="absolute bottom-0 left-0 right-0 bg-black bg-opacity-70 text-white p-4">
-                <h3 id="lightbox-title" class="text-lg font-semibold mb-1"></h3>
-                <p id="lightbox-description" class="text-gray-300 text-sm"></p>
-            </div>
+    <dialog x-ref="viewer" class="viewer" aria-label="Photo viewer" @click.self="$refs.viewer.close()" @close="image = ''">
+        <div class="actions">
+            <strong x-text="title"></strong>
+            <button type="button" class="secondary" @click="zoom = !zoom" x-text="zoom ? 'Fit' : 'Zoom in'"></button>
+            <button type="button" class="primary" @click="$refs.viewer.close()" autofocus>Close</button>
         </div>
-    </div>
-
-    <script>
-        function openLightbox(url, title, description) {
-            document.getElementById('lightbox').classList.remove('hidden');
-            document.getElementById('lightbox-image').src = url;
-            document.getElementById('lightbox-image').alt = title;
-            document.getElementById('lightbox-title').textContent = title;
-            document.getElementById('lightbox-description').textContent = description;
-            document.body.style.overflow = 'hidden';
-        }
-
-        function closeLightbox() {
-            document.getElementById('lightbox').classList.add('hidden');
-            document.body.style.overflow = 'auto';
-        }
-
-        // Close lightbox when clicking outside the image
-        document.getElementById('lightbox').addEventListener('click', function(e) {
-            if (e.target === this) {
-                closeLightbox();
-            }
-        });
-
-        // Close lightbox with Escape key
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape') {
-                closeLightbox();
-            }
-        });
-    </script>
+        <div class="pan" tabindex="0" role="region" aria-label="Scrollable photograph"><img :src="image || null" :alt="title" :class="{ zoomed: zoom }"></div>
+    </dialog>
 </div>

@@ -31,6 +31,8 @@ use Malzariey\FilamentDaterangepickerFilter\Fields\DateRangePicker;
 
 class ActivityResource extends Resource
 {
+    protected static string|\UnitEnum|null $navigationGroup = 'Travel wallet';
+
     protected static ?string $model = Activity::class;
 
     protected static ?string $slug = 'activities';

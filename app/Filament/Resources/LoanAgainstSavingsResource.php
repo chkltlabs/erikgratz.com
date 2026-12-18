@@ -2,35 +2,34 @@
 
 namespace App\Filament\Resources;
 
-use Filament\Schemas\Schema;
-use Filament\Schemas\Components\Grid;
-use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Toggle;
-use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Columns\IconColumn;
-use Filament\Actions\EditAction;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
-use App\Filament\Resources\LoanAgainstSavingsResource\Pages\ListLoanAgainstSavings;
 use App\Filament\Resources\LoanAgainstSavingsResource\Pages\CreateLoanAgainstSavings;
 use App\Filament\Resources\LoanAgainstSavingsResource\Pages\EditLoanAgainstSavings;
-use App\Filament\Resources\LoanAgainstSavingsResource\Pages;
-use App\Filament\Resources\LoanAgainstSavingsResource\RelationManagers;
+use App\Filament\Resources\LoanAgainstSavingsResource\Pages\ListLoanAgainstSavings;
 use App\Models\Card;
 use App\Models\LoanAgainstSavings;
-use App\Models\PeriodicSpend;
-use Filament\Forms;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
-use Filament\Tables;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
 class LoanAgainstSavingsResource extends Resource
 {
+    protected static string|\UnitEnum|null $navigationGroup = 'Money';
+
     protected static ?string $model = LoanAgainstSavings::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-rectangle-stack';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-banknotes';
+
+    protected static ?string $navigationLabel = 'Loans against savings';
 
     public static function form(Schema $schema): Schema
     {
@@ -39,34 +38,34 @@ class LoanAgainstSavingsResource extends Resource
                 Grid::make(4)
                     ->columnSpanFull()
                     ->schema([
-                    TextInput::make('balance')
-                        ->columnSpan(1)
-                        ->required()
-                        ->prefix('$')
-                        ->numeric(),
-                    TextInput::make('reason')
-                        ->columnSpan(3)
-                        ->maxLength(191),
-                ]),
+                        TextInput::make('balance')
+                            ->columnSpan(1)
+                            ->required()
+                            ->prefix('$')
+                            ->numeric(),
+                        TextInput::make('reason')
+                            ->columnSpan(3)
+                            ->maxLength(191),
+                    ]),
                 Grid::make(3)
                     ->columnSpanFull()
                     ->schema([
-                    DatePicker::make('loan_date')
-                        ->required(),
-                    DatePicker::make('paid_on')
-                        ->required(),
+                        DatePicker::make('loan_date')
+                            ->required(),
+                        DatePicker::make('paid_on')
+                            ->required(),
                         Select::make('card_id')
                             ->label('Paid to Card')
                             ->options(Card::all()->pluck('name', 'id'))
                             ->nullable(),
-                    Toggle::make('is_paid')
-                        ->required(),
-                ]),
+                        Toggle::make('is_paid')
+                            ->required(),
+                    ]),
                 Grid::make(1)
                     ->columnSpanFull()
                     ->schema([
-                    LoanAgainstSavings::paymentFilamentFormComponent(),
-                ]),
+                        LoanAgainstSavings::paymentFilamentFormComponent(),
+                    ]),
             ]);
     }
 

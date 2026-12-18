@@ -11,14 +11,26 @@ use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\SelectColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 
 class ContactResource extends Resource
 {
+    protected static string|\UnitEnum|null $navigationGroup = 'Inbox';
+
+    private const STATUSES = [
+        'unread' => 'Unread',
+        'reviewed' => 'Reviewed',
+        'replied' => 'Replied',
+        'archived' => 'Archived',
+    ];
+
     protected static ?string $model = Contact::class;
 
     protected static ?string $navigationLabel = 'Contact requests';
@@ -43,7 +55,10 @@ class ContactResource extends Resource
     {
         return $schema
             ->components([
-                //
+                TextEntry::make('name'),
+                TextEntry::make('contact')->label('Email or phone')->copyable(),
+                TextEntry::make('message')->columnSpanFull(),
+                TextEntry::make('created_at')->dateTime(),
             ]);
     }
 
@@ -51,6 +66,9 @@ class ContactResource extends Resource
     {
         return $table
             ->columns([
+                SelectColumn::make('status')
+                    ->options(self::STATUSES)
+                    ->rules(['required', 'in:'.implode(',', array_keys(self::STATUSES))]),
                 TextColumn::make('name')->searchable(),
                 TextColumn::make('contact')->label('Email / phone')->searchable(),
                 TextColumn::make('ab_message')->label('Message')->wrap(),
@@ -58,7 +76,7 @@ class ContactResource extends Resource
             ])
             ->defaultSort('created_at', 'desc')
             ->filters([
-                //
+                SelectFilter::make('status')->options(self::STATUSES),
             ])
             ->recordActions([
                 ViewAction::make(),

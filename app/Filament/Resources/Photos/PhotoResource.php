@@ -16,9 +16,11 @@ use Filament\Tables\Table;
 
 class PhotoResource extends Resource
 {
+    protected static string|\UnitEnum|null $navigationGroup = 'Website';
+
     protected static ?string $model = Photo::class;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRectangleStack;
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPhoto;
 
     protected static ?string $recordTitleAttribute = 'title';
 

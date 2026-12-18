@@ -21,5 +21,6 @@ class BookingRequest
         public array $awardQuotes = [],
         public ?int $loyaltyMembershipId = null,
         public BookingCabin $cabin = new BookingCabin(BookingCabin::Economy),
+        public bool $useCredits = true,
     ) {}
 }

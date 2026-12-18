@@ -2,9 +2,13 @@
 
 namespace Tests\Feature\Filament\Parent;
 
+use App\Filament\Resources\ActivityResource;
+use App\Models\Activity;
+use App\Models\PeriodicSpend;
+use App\Models\User;
 use Filament\Forms\Components\Repeater;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Carbon;
 use Livewire\Livewire;
 use Tests\Feature\Filament\FilamentTestCase;
 use Tests\Feature\Filament\Traits\PrepsForComparison;
@@ -52,7 +56,7 @@ class Resource extends FilamentTestCase
 
         $test = Livewire::test(static::$listPage);
 
-        if (static::$modelClass === \App\Models\Activity::class) {
+        if (static::$modelClass === Activity::class) {
             $test->filterTable('archived', false);
         }
 
@@ -62,11 +66,8 @@ class Resource extends FilamentTestCase
 
     public function test_resource_can_create()
     {
-        if (static::$modelClass === \App\Models\Photo::class) {
-            $this->markTestSkipped('FileUpload tests are complex and currently failing with TypeError');
-        }
         $factory = static::$modelClass::factory();
-        if (static::$modelClass === \App\Models\User::class) {
+        if (static::$modelClass === User::class) {
             $factory = $factory->state(['password' => 'password']);
         }
         $model = $factory->make();
@@ -75,19 +76,14 @@ class Resource extends FilamentTestCase
         // Model attributes to verify against DB
         $dbData = $data;
 
-        if (static::$modelClass === \App\Models\User::class) {
+        if (static::$modelClass === User::class) {
             $data['password'] = 'password';
             unset($dbData['password']);
             $dbData['email'] = $data['email'];
         }
 
-        if (in_array(static::$modelClass, [\App\Models\Activity::class, \App\Models\PeriodicSpend::class])) {
-            $data['start_end_date'] = \App\Filament\Resources\ActivityResource::combineStartEndDate($data)['start_end_date'];
-        }
-
-        if (static::$modelClass === \App\Models\Photo::class) {
-            $data['path'] = []; // FileUpload expects array by default if multiple is off? wait.
-            unset($dbData['path']);
+        if (in_array(static::$modelClass, [Activity::class, PeriodicSpend::class])) {
+            $data['start_end_date'] = ActivityResource::combineStartEndDate($data)['start_end_date'];
         }
 
         Livewire::test(static::$createPage)
@@ -126,16 +122,16 @@ class Resource extends FilamentTestCase
         $data = $new->toArray();
         foreach ($data as $key => $value) {
             try {
-                if (is_string($value) && \Illuminate\Support\Carbon::hasFormat($value, 'Y-m-d\TH:i:s.u\Z')) {
-                    $data[$key] = \Illuminate\Support\Carbon::parse($value)->toDateString();
-                } elseif (is_string($value) && \Illuminate\Support\Carbon::hasFormat($value, 'Y-m-d H:i:s')) {
-                    $data[$key] = \Illuminate\Support\Carbon::parse($value)->toDateString();
+                if (is_string($value) && Carbon::hasFormat($value, 'Y-m-d\TH:i:s.u\Z')) {
+                    $data[$key] = Carbon::parse($value)->toDateString();
+                } elseif (is_string($value) && Carbon::hasFormat($value, 'Y-m-d H:i:s')) {
+                    $data[$key] = Carbon::parse($value)->toDateString();
                 }
             } catch (\Exception $e) {
             }
         }
-        if (in_array(static::$modelClass, [\App\Models\Activity::class, \App\Models\PeriodicSpend::class])) {
-            $data = \App\Filament\Resources\ActivityResource::combineStartEndDate($data);
+        if (in_array(static::$modelClass, [Activity::class, PeriodicSpend::class])) {
+            $data = ActivityResource::combineStartEndDate($data);
         }
 
         Livewire::test(static::$editPage, [

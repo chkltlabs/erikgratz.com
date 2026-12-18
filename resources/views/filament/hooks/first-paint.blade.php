@@ -21,15 +21,20 @@
     }
 </style>
 <script>
-    document.addEventListener('livewire:init', () => {
-        const fitCharts = () => {
-            requestAnimationFrame(() => window.dispatchEvent(new Event('resize')))
+    try {
+        for (const key of ['masked', 'compact']) {
+            document.documentElement.toggleAttribute('data-' + key, localStorage.getItem('eg.' + key) === '1')
         }
-
+    } catch {}
+    document.addEventListener('livewire:init', () => {
+        let frame
+        const fitCharts = () => {
+            cancelAnimationFrame(frame)
+            frame = requestAnimationFrame(() => window.dispatchEvent(new Event('resize')))
+        }
         fitCharts()
-
-        Livewire.hook('commit', ({ succeed }) => {
-            succeed(() => fitCharts())
+        Livewire.hook('commit', ({ component, succeed }) => {
+            if (component.name.includes('chart')) succeed(fitCharts)
         })
     })
 </script>

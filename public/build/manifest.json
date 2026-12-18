@@ -25,7 +25,7 @@
     "isEntry": true
   },
   "resources/css/app.css": {
-    "file": "assets/app-EoVWQVNg.css",
+    "file": "assets/app-DohAnGgd.css",
     "src": "resources/css/app.css",
     "isEntry": true
   },
@@ -40,7 +40,7 @@
     "isEntry": true
   },
   "resources/css/filament/admin/theme.css": {
-    "file": "assets/theme-6MhgEe8H.css",
+    "file": "assets/theme-BXqVN5kv.css",
     "src": "resources/css/filament/admin/theme.css",
     "isEntry": true
   },
@@ -62,12 +62,12 @@
     "isEntry": true
   },
   "resources/js/livewire.js": {
-    "file": "assets/livewire-O2yyj-x9.js",
+    "file": "assets/livewire-BWz5AlyJ.js",
     "name": "livewire",
     "src": "resources/js/livewire.js",
     "isEntry": true,
     "css": [
-      "assets/app-EoVWQVNg.css",
+      "assets/app-DohAnGgd.css",
       "assets/app-CEDur2tV.css"
     ]
   },
