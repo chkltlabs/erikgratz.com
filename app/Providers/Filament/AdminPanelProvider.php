@@ -17,6 +17,7 @@ use App\Filament\Widgets\SpendingCategoryChart;
 use App\Filament\Widgets\SpendingTrendsChart;
 use App\Filament\Widgets\SpendsThisMonth;
 use App\Filament\Widgets\UncategorizedTransactions;
+use App\Filament\Widgets\UtilityLinks;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
@@ -54,6 +55,7 @@ class AdminPanelProvider extends PanelProvider
             ])
 //            ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\\Filament\\Widgets')
             ->widgets([
+                UtilityLinks::class,
                 SpentPayingSaving::class,
                 CardWidget::class,
                 AccountWidget::class,
