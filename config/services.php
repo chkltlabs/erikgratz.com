@@ -34,7 +34,6 @@ return [
         'environment' => env('PLAID_ENV', 'sandbox'),
         'client_id' => env('PLAID_CLIENT_ID'),
         'secret' => env('PLAID_SECRET'),
-        'banks' => array_map('trim', explode(',', (string) env('PLAID_BANKS', ''))),
     ],
 
     'nominatim' => [

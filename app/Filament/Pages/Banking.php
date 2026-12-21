@@ -41,6 +41,11 @@ class Banking extends Page
 
     public string $destination = '';
 
+    public string $institutionSearch = '';
+
+    #[Locked]
+    public ?array $coverage = null;
+
     public bool $reverse = false;
 
     #[Locked]
@@ -72,6 +77,9 @@ class Banking extends Page
 
     public function updated(string $property): void
     {
+        if ($property === 'institutionSearch') {
+            $this->coverage = null;
+        }
         if (in_array($property, ['statement', 'destination', 'reverse'], true)) {
             $this->preview = null;
             $this->resetErrorBag();
@@ -110,11 +118,21 @@ class Banking extends Page
         $this->resetErrorBag();
     }
 
-    public function startLink(string $bank, PlaidClient $client): void
+    public function checkCoverage(PlaidClient $client): void
     {
-        $this->attempt(function () use ($bank, $client): void {
+        $this->owner();
+        $this->coverage = null;
+        $this->validate(['institutionSearch' => 'required|string|max:150']);
+        $this->attempt(function () use ($client): void {
+            $this->coverage = $client->coverage($this->institutionSearch);
+        });
+    }
+
+    public function startLink(PlaidClient $client, ?int $connectionId = null): void
+    {
+        $this->attempt(function () use ($connectionId, $client): void {
             $returnUrl = rtrim(config('app.url'), '/').static::getUrl(isAbsolute: false);
-            $this->redirect($client->begin($this->owner(), $bank, $returnUrl));
+            $this->redirect($client->begin($this->owner(), $returnUrl, $connectionId));
         });
     }
 
@@ -200,8 +218,9 @@ class Banking extends Page
         $cards = Card::forUser($owner)->get()->mapWithKeys(fn (Card $card): array => ['card:'.$card->id => $card->name]);
 
         return [
-            'banks' => $client->banks(), 'environment' => $client->environment(),
-            'connections' => BankConnection::forUser($owner)->where('environment', $client->environment())->get()->keyBy('institution'),
+            'configured' => $client->configured(), 'environment' => $client->environment(),
+            'connections' => BankConnection::forUser($owner)->where('environment', $client->environment())
+                ->where('status', '!=', 'disconnected')->with('accounts')->orderBy('institution')->get(),
             'targets' => ['account' => $accounts, 'card' => $cards], 'feeds' => $this->feeds(),
             ...app(Reconciliation::class)->summary($owner),
         ];

@@ -16,9 +16,13 @@ class SyncBankConnections extends Command
 
     public function handle(PlaidClient $client, PlaidSync $sync): int
     {
+        if (! $client->configured()) {
+            return self::SUCCESS;
+        }
+
         $result = self::SUCCESS;
         $connections = BankConnection::where('environment', $client->environment())
-            ->whereIn('institution', $client->banks())->whereIn('status', ['ready', 'synced', 'retry'])
+            ->whereNotNull('access_token')->whereIn('status', ['ready', 'synced', 'retry'])
             ->whereRelation('user', 'is_admin', true)->lazyById();
 
         foreach ($connections as $connection) {

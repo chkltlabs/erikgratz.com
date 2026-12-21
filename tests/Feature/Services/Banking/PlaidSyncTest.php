@@ -26,7 +26,7 @@ class PlaidSyncTest extends TestCase
     {
         parent::setUp();
         Http::preventStrayRequests();
-        config(['services.plaid' => ['environment' => 'production', 'client_id' => 'client', 'secret' => 'test-only', 'banks' => ['Chase']]]);
+        config(['services.plaid' => ['environment' => 'production', 'client_id' => 'client', 'secret' => 'test-only']]);
     }
 
     private function connection(array $attributes = []): BankConnection
@@ -142,7 +142,7 @@ class PlaidSyncTest extends TestCase
     {
         $connection = $this->connection();
         $this->connection(['environment' => 'sandbox']);
-        $this->connection(['institution' => 'Wright-Patt']);
+        $this->connection(['status' => 'disconnected']);
         Http::fake([self::API.'transactions/sync' => Http::response(['error_code' => 'ITEM_LOGIN_REQUIRED'], 400)]);
 
         $this->artisan('banking:sync')->assertFailed();
@@ -173,7 +173,7 @@ class PlaidSyncTest extends TestCase
 
     #[Test]
     #[DataProvider('invalidLinks')]
-    public function link_fails_closed_before_exchanging_unverified_tokens(string $event, string $institution, string $id): void
+    public function link_fails_closed_before_exchanging_incomplete_results(array $results): void
     {
         $user = User::factory()->admin()->create();
         $client = app(PlaidClient::class);
@@ -181,11 +181,10 @@ class PlaidSyncTest extends TestCase
             self::API.'link/token/create' => Http::response(['link_token' => 'private', 'hosted_link_url' => 'https://secure.plaid.com/hl/123']),
             self::API.'link/token/get' => Http::response(['link_sessions' => [[
                 'finished_at' => '2026-03-01',
-                'events' => [['event_name' => $event, 'event_metadata' => ['institution_id' => $id]]],
-                'results' => ['item_add_results' => [['institution' => ['institution_id' => 'ins_56', 'name' => $institution], 'public_token' => 'unused']]],
+                'results' => ['item_add_results' => $results],
             ]]]),
         ]);
-        $client->begin($user, 'Chase', 'https://example.test/admin/banking');
+        $client->begin($user, 'https://example.test/admin/banking');
         try {
             $client->finish($user);
             $this->fail('Expected bank verification failure.');
@@ -226,7 +225,7 @@ class PlaidSyncTest extends TestCase
         $client = app(PlaidClient::class);
 
         try {
-            $client->begin(User::factory()->admin()->create(), 'Chase', 'https://example.test/admin/banking');
+            $client->begin(User::factory()->admin()->create(), 'https://example.test/admin/banking');
             $this->fail('An untrusted link must not be used.');
         } catch (DomainException) {
             $this->assertFalse(session()->has('banking.link'));
@@ -234,12 +233,87 @@ class PlaidSyncTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    #[Test]
+    public function plaid_hosted_logins_for_the_same_credit_union_sync_independently_without_a_bank_list(): void
+    {
+        $owner = User::factory()->admin()->create();
+        $client = app(PlaidClient::class);
+        $session = static fn (string $token): array => ['link_sessions' => [[
+            'finished_at' => '2026-03-01',
+            'events' => [['event_name' => 'SUBMIT_CREDENTIALS'], ['event_name' => 'HANDOFF']],
+            'results' => ['item_add_results' => [[
+                'institution' => ['name' => 'Wright-Patt Credit Union', 'institution_id' => 'ins_example'],
+                'public_token' => $token,
+            ]]],
+        ]]];
+        $data = $this->accounts(42);
+        $data['item'] = ['institution_id' => 'ins_example', 'item_id' => 'first'];
+        $second = $this->accounts(83);
+        $second['item'] = ['institution_id' => 'ins_example', 'item_id' => 'second'];
+        Http::fake([
+            self::API.'link/token/create' => Http::response(['link_token' => 'token', 'hosted_link_url' => 'https://secure.plaid.com/hl/123']),
+            self::API.'link/token/get' => Http::sequence()->push($session('one'))->push($session('two')),
+            self::API.'item/public_token/exchange' => Http::sequence()
+                ->push(['item_id' => 'first', 'access_token' => 'access-one'])
+                ->push(['item_id' => 'second', 'access_token' => 'access-two']),
+            self::API.'transactions/sync' => Http::sequence()
+                ->push($this->page('one', [$this->transaction('first', 20)]))->push($this->page('two')),
+            self::API.'accounts/get' => Http::sequence()->push($data)->push($second),
+        ]);
+
+        $client->begin($owner, 'https://example.test/admin/banking');
+        $first = $client->finish($owner);
+        $client->begin($owner, 'https://example.test/admin/banking');
+        $other = $client->finish($owner);
+        $this->artisan('banking:sync')->assertSuccessful();
+
+        $this->assertNotSame($first->id, $other->id);
+        $this->assertSame('Wright-Patt Credit Union', $first->institution);
+        $this->assertSame('42.00', $first->accounts()->sole()->balance);
+        $this->assertSame('83.00', $other->accounts()->sole()->balance);
+        $this->assertSame('-20.00', Transaction::sole()->amount);
+        $this->assertSame('synced', $first->fresh()->status);
+        Http::assertSentCount(10);
+    }
+
+    #[Test]
+    public function sync_does_not_contact_plaid_when_the_server_has_no_keys(): void
+    {
+        $this->connection();
+        config(['services.plaid.secret' => null]);
+
+        $this->artisan('banking:sync')->assertSuccessful();
+
+        Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function a_card_with_no_pending_history_preserves_the_manual_pending_amount_regardless_of_issuer(): void
+    {
+        $connection = $this->connection(['institution' => 'Any credit union']);
+        $card = Card::factory()->for($connection->user)->create(['pending' => 47]);
+        Http::fake([
+            self::API.'transactions/sync' => Http::response($this->page('one', [$this->transaction('posted', 12)])),
+            self::API.'accounts/get' => Http::response($this->accounts(42)),
+        ]);
+
+        app(PlaidSync::class)->run($connection);
+        app(BankLedger::class)->map($connection->user, $connection->accounts()->sole()->id, 'card:'.$card->id, true);
+
+        $this->assertSame(47.0, $card->fresh()->pending);
+        $this->assertSame(42.0, $card->fresh()->balance);
+        Http::assertSentCount(2);
+    }
+
     public static function invalidLinks(): array
     {
+        $item = ['institution' => ['name' => 'Example', 'institution_id' => 'ins_56'], 'public_token' => 'public'];
+
         return [
-            ['SUBMIT_CREDENTIALS', 'Chase', 'ins_56'],
-            ['OPEN_OAUTH', 'Other bank', 'ins_56'],
-            ['OPEN_OAUTH', 'Chase', 'wrong-id'],
+            'cancelled' => [[]],
+            'missing institution id' => [[['institution' => ['name' => 'Example'], 'public_token' => 'public']]],
+            'missing token' => [[['institution' => $item['institution']]]],
+            'unexpected multiple results' => [[$item, $item]],
         ];
     }
 }

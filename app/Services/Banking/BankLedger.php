@@ -95,7 +95,8 @@ final class BankLedger
 
         $target = $this->target($feed->user, $feed->associated_type.':'.$feed->associated_id);
         $target->balance = $feed->balance;
-        if ($target instanceof Card && $feed->source === 'plaid' && $feed->connection->institution !== 'Capital One') {
+        if ($target instanceof Card && $feed->source === 'plaid'
+            && $feed->transactions()->withTrashed()->where('is_pending', true)->exists()) {
             $target->pending = -$feed->transactions()->where('is_pending', true)->sum('amount');
         }
         $target->save();

@@ -102,11 +102,53 @@ class BankingTest extends TestCase
     }
 
     #[Test]
-    public function the_hosted_flow_is_bound_to_the_admin_verifies_oauth_encrypts_tokens_and_syncs(): void
+    public function searching_the_directory_checks_coverage_without_creating_a_session_or_requesting_account_data(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        config(['services.plaid' => ['environment' => 'sandbox', 'client_id' => 'demo', 'secret' => 'demo']]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://sandbox.plaid.com/institutions/search' => Http::sequence()->push(['institutions' => [
+                ['name' => 'Wright-Patt Credit Union', 'oauth' => true, 'products' => ['transactions', 'balance']],
+                ['name' => 'Another credit union', 'oauth' => false, 'products' => ['auth']],
+            ]])->push(['institutions' => []]),
+        ]);
+
+        Livewire::test(Banking::class)
+            ->call('checkCoverage')->assertHasErrors('institutionSearch')
+            ->set('institutionSearch', 'Wright-Patt')->call('checkCoverage')->assertHasNoErrors()
+            ->assertSee('Wright-Patt Credit Union')->assertSee('Transactions listed')
+            ->assertSee('Bank sign-in offered')->assertSee('No bank-hosted sign-in listed')
+            ->assertSee('Transactions not listed')->assertSee('Balance not listed')
+            ->set('institutionSearch', 'Unknown')->call('checkCoverage')->assertSee('No matches')
+            ->assertDontSee('Wright-Patt Credit Union');
+
+        Http::assertSent(fn (Request $request): bool => $request->data() === [
+            'query' => 'Wright-Patt', 'country_codes' => ['US'], 'products' => null,
+        ]);
+        $this->assertFalse(session()->has('banking.link'));
+        $this->assertDatabaseCount('bank_connections', 0);
+    }
+
+    #[Test]
+    public function an_admin_cannot_reauthorize_someone_elses_connection(): void
+    {
+        $connection = BankConnection::factory()->create(['status' => 'reauthorize']);
+        $this->actingAs(User::factory()->admin()->create());
+        config(['services.plaid' => ['environment' => 'sandbox', 'client_id' => 'demo', 'secret' => 'demo']]);
+        Http::preventStrayRequests();
+
+        Livewire::test(Banking::class)->call('startLink', $connection->id)->assertNotFound();
+
+        Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function the_hosted_flow_binds_the_selected_institution_to_the_admin_and_reauthorizes_by_connection_id(): void
     {
         $user = User::factory()->admin()->create();
         $this->actingAs($user);
-        config(['services.plaid' => ['environment' => 'sandbox', 'client_id' => 'demo', 'secret' => 'server-only', 'banks' => ['Chase', 'Wright-Patt']]]);
+        config(['services.plaid' => ['environment' => 'sandbox', 'client_id' => 'demo', 'secret' => 'server-only']]);
         $base = 'https://sandbox.plaid.com/';
         $session = [
             'finished_at' => '2026-03-01', 'events' => [
@@ -119,17 +161,17 @@ class BankingTest extends TestCase
         Http::fake([
             $base.'link/token/create' => Http::response(['link_token' => 'private-token', 'hosted_link_url' => 'https://secure.plaid.com/hl/123']),
             $base.'link/token/get' => Http::sequence()->push(['link_sessions' => []])->push(['link_sessions' => [$session]])->push(['link_sessions' => [$session]]),
-            $base.'item/public_token/exchange' => Http::response(['access_token' => 'very-private']),
+            $base.'item/public_token/exchange' => Http::response(['item_id' => 'first-item', 'access_token' => 'very-private']),
             $base.'transactions/sync' => Http::response(['added' => [], 'removed' => [], 'modified' => [], 'next_cursor' => 'first', 'has_more' => false]),
             $base.'accounts/get' => Http::response([
-                'item' => ['institution_id' => 'ins_56'],
+                'item' => ['institution_id' => 'ins_56', 'item_id' => 'first-item'],
                 'accounts' => [['name' => 'Test checking', 'type' => 'depository', 'account_id' => 'test', 'balances' => ['current' => 130, 'iso_currency_code' => 'USD']]],
             ]),
             $base.'item/remove' => Http::response(['request_id' => 'ok']),
         ]);
 
-        Livewire::test(Banking::class)->call('startLink', 'Wright-Patt')->assertHasErrors('banking')
-            ->call('startLink', 'Chase')->assertRedirect('https://secure.plaid.com/hl/123');
+        Livewire::test(Banking::class)->assertSee('Connect with Plaid')->assertDontSee('Files only')
+            ->call('startLink')->assertRedirect('https://secure.plaid.com/hl/123');
         Http::assertSent(fn (Request $request): bool => $request['products'] === ['transactions']
             && $request['user']['client_user_id'] === (string) $user->id
             && str_ends_with($request['hosted_link']['completion_redirect_uri'], '/admin/banking'));
@@ -146,7 +188,7 @@ class BankingTest extends TestCase
         $this->assertArrayNotHasKey('access_token', $connection->toArray());
         $connection->update(['status' => 'reauthorize']);
 
-        Livewire::test(Banking::class)->call('startLink', 'Chase')->assertRedirect();
+        Livewire::test(Banking::class)->call('startLink', $connection->id)->assertRedirect();
         Livewire::test(Banking::class)->call('finishLink')->assertHasNoErrors()
             ->call('syncBank', $connection->id)->assertHasNoErrors()
             ->call('disconnect', $connection->id)->assertHasNoErrors();

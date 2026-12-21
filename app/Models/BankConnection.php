@@ -12,9 +12,9 @@ class BankConnection extends Model
 {
     use BelongsToUser, HasFactory;
 
-    protected $fillable = ['user_id', 'institution', 'institution_id', 'environment', 'access_token', 'status', 'last_synced_at', 'cursor'];
+    protected $fillable = ['user_id', 'institution', 'institution_id', 'environment', 'plaid_item_key', 'access_token', 'status', 'last_synced_at', 'cursor'];
 
-    protected $hidden = ['access_token', 'cursor'];
+    protected $hidden = ['plaid_item_key', 'access_token', 'cursor'];
 
     protected function casts(): array
     {

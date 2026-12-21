@@ -22,65 +22,88 @@
             <section class="eg-panel">
                 <header class="eg-head">
                     <h2>Bank connections</h2>
-                    <span class="eg-badge">{{ $banks ? ($environment === 'production' ? 'Read only' : 'Sandbox') : 'Off' }}</span>
+                    <span class="eg-badge">{{ $configured ? ($environment === 'production' ? 'Read only' : 'Sandbox') : 'Off' }}</span>
                 </header>
                 @if(session()->has('banking.link'))
                     <div class="eg-bank-block">
-                        <b>Back from your bank?</b>
-                        <p>Finish to verify the sign-in and fetch your accounts. Cancel if you did not authorize it.</p>
+                        <b>Back from Plaid?</b>
+                        <p>Finish to fetch the accounts you authorized. Cancel if you did not approve the connection.</p>
                         <div class="eg-bank-actions">
                             <x-filament::button wire:click="finishLink">Finish connection</x-filament::button>
                             <x-filament::button color="gray" wire:click="cancelLink">Cancel</x-filament::button>
                         </div>
                     </div>
-                @endif
-                @forelse(collect($banks)->merge($connections->keys())->unique() as $bank)
-                    @php($connection = $connections->get($bank))
+                @elseif($configured)
                     <div class="eg-bank-block">
-                        <div class="eg-bank-line">
-                            <b>{{ $bank }}</b>
-                            @if($connection && $connection->status !== 'disconnected')
-                                <span @class(['eg-red' => in_array($connection->status, ['reauthorize','retry','revoking'])])>
-                                    {{ match($connection->status) {
-                                        'reauthorize' => 'Sign in again', 'retry' => 'Sync incomplete', 'revoking' => 'Stopped · removal pending',
-                                        default => !in_array($bank, $banks) ? 'Paused' : ($connection->last_synced_at?->diffForHumans() ?? 'Ready'),
-                                    } }}
-                                </span>
-                            @else
-                                <x-filament::button color="gray" size="sm" wire:click="startLink('{{ $bank }}')"
-                                    wire:confirm="Choose only {{ $bank }}. Sign in on the bank’s own website or app. Cancel if Plaid asks for a bank password.">Connect</x-filament::button>
-                            @endif
+                        <b>Choose your bank or credit union in Plaid</b>
+                        <p>Use your institution’s own sign-in when available. If Plaid asks for a bank password, check that your bank permits this method before continuing.</p>
+                        <div class="eg-bank-actions">
+                            <x-filament::button wire:click="startLink" icon="heroicon-o-plus">Connect with Plaid</x-filament::button>
                         </div>
-                        @if($connection && $connection->status !== 'disconnected')
-                            <div class="eg-bank-actions">
-                                @if(in_array($bank, $banks) && $connection->status !== 'revoking')
-                                    @if($connection->status === 'reauthorize')
-                                        <x-filament::button size="sm" wire:click="startLink('{{ $bank }}')">Reauthorize</x-filament::button>
-                                    @else
-                                        <x-filament::button size="sm" color="gray" wire:click="syncBank({{ $connection->id }})">Sync now</x-filament::button>
-                                    @endif
-                                @endif
-                                <x-filament::button size="sm" color="danger" outlined wire:click="disconnect({{ $connection->id }})"
-                                    wire:confirm="Stop sync and remove Plaid access? Imported history and the last dashboard amounts will remain.">
-                                    {{ $connection->status === 'revoking' ? 'Retry removal' : 'Disconnect' }}
-                                </x-filament::button>
-                            </div>
-                            <small>Last successful check · {{ $connection->last_synced_at ? $connection->last_synced_at->format('M j, Y · H:i').' UTC' : 'Never' }}</small>
-                        @endif
+                        <small>Use a separate connection for each login. Linking the same accounts twice can duplicate transactions.</small>
                     </div>
-                @empty
+                    <form class="eg-bank-block eg-bank-form" wire:submit="checkCoverage">
+                        <label for="institution-search">Check Plaid coverage without signing in</label>
+                        <x-filament::input.wrapper>
+                            <x-filament::input id="institution-search" wire:model="institutionSearch" placeholder="Bank or credit union name" maxlength="150" />
+                        </x-filament::input.wrapper>
+                        @error('institutionSearch')<small role="alert">{{ $message }}</small>@enderror
+                        <div><x-filament::button type="submit" color="gray" size="sm">Check coverage</x-filament::button></div>
+                        @if($coverage !== null)
+                            <div aria-live="polite">
+                                @forelse($coverage as $entry)
+                                    <div class="eg-bank-line">
+                                        <span><b>{{ $entry['name'] }}</b>
+                                            <small>{{ $entry['transactions'] ? 'Transactions listed' : 'Transactions not listed' }} · {{ $entry['balance'] ? 'Balance listed' : 'Balance not listed' }}</small>
+                                            <small>{{ match ($entry['oauth']) { true => 'Bank sign-in offered for some accounts', false => 'No bank-hosted sign-in listed', null => 'Sign-in method unknown' } }}</small>
+                                        </span>
+                                    </div>
+                                @empty
+                                    <p>No matches. Try a shorter name or check Plaid’s picker.</p>
+                                @endforelse
+                                <p>{{ $environment === 'sandbox' ? 'Sandbox results are for testing only.' : 'Availability depends on your account and the permissions your bank grants.' }}</p>
+                            </div>
+                        @endif
+                    </form>
+                @else
                     <div class="eg-bank-block">
                         <x-heroicon-o-shield-check class="eg-icon"/>
                         <h2>Start with a statement</h2>
-                        <p>Imports work without linking a bank. To enable Plaid, configure the server keys and select approved institutions in PLAID_BANKS.</p>
+                        <p>Imports work without linking a bank. To enable Plaid, configure the environment and keys on the server.</p>
                     </div>
-                @endforelse
+                @endif
+                @foreach($connections as $connection)
+                    <div class="eg-bank-block" wire:key="bank-{{ $connection->id }}">
+                        <div class="eg-bank-line">
+                            <b>{{ $connection->institution }}</b>
+                            <span @class(['eg-red' => in_array($connection->status, ['reauthorize','retry','revoking'])])>
+                                {{ match($connection->status) {
+                                    'reauthorize' => 'Sign in again', 'retry' => 'Sync incomplete', 'revoking' => 'Stopped · removal pending',
+                                    default => ! $configured ? 'Paused' : ($connection->last_synced_at?->diffForHumans() ?? 'Ready'),
+                                } }}
+                            </span>
+                        </div>
+                        <small data-money>Connection #{{ $connection->id }} · {{ $connection->accounts->where('available_for_sync', true)->pluck('name')->join(', ') ?: 'No current accounts' }}</small>
+                        <div class="eg-bank-actions">
+                            @if($configured && $connection->status !== 'revoking')
+                                @if($connection->status === 'reauthorize')
+                                    <x-filament::button size="sm" wire:click="startLink({{ $connection->id }})">Reauthorize</x-filament::button>
+                                @else
+                                    <x-filament::button size="sm" color="gray" wire:click="syncBank({{ $connection->id }})">Sync now</x-filament::button>
+                                @endif
+                            @endif
+                            <x-filament::button size="sm" color="danger" outlined wire:click="disconnect({{ $connection->id }})"
+                                wire:confirm="Stop sync and remove Plaid access? Imported history and the last dashboard amounts will remain.">
+                                {{ $connection->status === 'revoking' ? 'Retry removal' : 'Disconnect' }}
+                            </x-filament::button>
+                        </div>
+                        <small>Last successful check · {{ $connection->last_synced_at ? $connection->last_synced_at->format('M j, Y · H:i').' UTC' : 'Never' }}</small>
+                    </div>
+                @endforeach
                 <div class="eg-bank-block">
-                    <b>Wright-Patt · Files only</b>
-                    <p>Export from My Accounts → Account History. Choose Quicken for a dated balance when available.</p>
-                    @if($banks)
-                        <p>Sign in only at your bank. Cancel any password prompt on Plaid. Checks run every six hours and balances may be cached.</p>
-                    @endif
+                    <b>Prefer a file?</b>
+                    <p>At Wright-Patt, export from My Accounts → Account History. Choose Quicken for a dated balance when available.</p>
+                    @if($configured)<p>Connected accounts are checked every six hours. Balances may be cached.</p>@endif
                 </div>
             </section>
 
@@ -145,8 +168,8 @@
                     <div>
                         <b>{{ $feed->name }}</b>
                         <small>{{ $feed->connection?->institution ?? 'File' }} · @if($feed->source === 'plaid'){{ $feed->available_for_sync ? 'Checked' : 'Inactive' }} @endif{{ $feed->balance_date?->format('M j, Y') ?? 'No balance supplied' }}</small>
-                        @if($feed->kind === 'card' && ($feed->source === 'file' || $feed->connection?->institution === 'Capital One'))
-                            <small>Keep pending charges up to date manually.</small>
+                        @if($feed->kind === 'card')
+                            <small>{{ $feed->source === 'file' ? 'Keep pending charges up to date manually.' : 'Pending amounts stay manual until this feed supplies pending charges.' }}</small>
                         @endif
                     </div>
                     <div>

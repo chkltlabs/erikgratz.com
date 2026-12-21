@@ -23,7 +23,7 @@ final class PlaidSync
         }
         try {
             $connection->refresh();
-            if (! $connection->user->is_admin || ! in_array($connection->institution, $this->client->banks(), true)
+            if (! $connection->user->is_admin || ! $this->client->configured() || ! $connection->access_token
                 || $connection->environment !== $this->client->environment()
                 || ! in_array($connection->status, ['ready', 'synced', 'retry'], true)) {
                 throw new DomainException('This connection is paused.');
@@ -62,7 +62,8 @@ final class PlaidSync
         } while ($page['has_more']);
 
         $response = $this->client->request('accounts/get', $access);
-        if (empty($response['accounts']) || ($response['item']['institution_id'] ?? null) !== $connection->institution_id) {
+        if (empty($response['accounts']) || ($response['item']['institution_id'] ?? null) !== $connection->institution_id
+            || ($connection->plaid_item_key && $connection->plaid_item_key !== hash('sha256', $response['item']['item_id'] ?? ''))) {
             throw new DomainException('The linked accounts could not be verified.');
         }
 
