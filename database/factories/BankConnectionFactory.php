@@ -2,19 +2,21 @@
 
 namespace Database\Factories;
 
+use App\Models\BankConnection;
 use App\Models\User;
-use Illuminate\Database\Eloquent\Factories\Factory;
+use ChkltLabs\LaravelPlaid\Database\Factories\ConnectionFactory;
 
-class BankConnectionFactory extends Factory
+class BankConnectionFactory extends ConnectionFactory
 {
+    protected $model = BankConnection::class;
+
     public function definition(): array
     {
         return [
-            'user_id' => User::factory()->admin(),
+            'owner_id' => User::factory()->admin(),
+            'owner_type' => 'user',
             'institution' => 'Chase',
             'institution_id' => 'ins_56',
-            'environment' => 'sandbox',
-            'access_token' => 'fake-'.fake()->uuid(),
-        ];
+        ] + parent::definition();
     }
 }

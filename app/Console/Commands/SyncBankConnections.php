@@ -23,9 +23,13 @@ class SyncBankConnections extends Command
         $result = self::SUCCESS;
         $connections = BankConnection::where('environment', $client->environment())
             ->whereNotNull('access_token')->whereIn('status', ['ready', 'synced', 'retry'])
-            ->whereRelation('user', 'is_admin', true)->lazyById();
+            ->where('owner_type', 'user')->with('user')->lazyById();
 
         foreach ($connections as $connection) {
+            if (! $connection->user?->is_admin) {
+                continue;
+            }
+
             try {
                 $sync->run($connection);
             } catch (DomainException) {

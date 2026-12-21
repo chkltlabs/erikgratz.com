@@ -2,21 +2,16 @@
 
 namespace App\Services\Banking;
 
-use Illuminate\Support\Facades\Http;
+use ChkltLabs\LaravelPlaid\LaravelTransport;
 use Laravel\Telescope\Telescope;
-use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use SensitiveParameter;
 
-final class PlaidHttpClient implements ClientInterface
+final class PlaidHttpClient extends LaravelTransport
 {
     public function sendRequest(#[SensitiveParameter] RequestInterface $request): ResponseInterface
     {
-        return Telescope::withoutRecording(fn (): ResponseInterface => Http::acceptJson()
-            ->withHeaders($request->getHeaders())
-            ->withBody((string) $request->getBody(), $request->getHeaderLine('Content-Type'))
-            ->withoutRedirecting()->connectTimeout(5)->timeout(20)
-            ->send($request->getMethod(), (string) $request->getUri())->toPsrResponse());
+        return Telescope::withoutRecording(fn (): ResponseInterface => parent::sendRequest($request));
     }
 }

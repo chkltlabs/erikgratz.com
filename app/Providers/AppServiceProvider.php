@@ -9,9 +9,15 @@ use App\Models\Card;
 use App\Models\LoanAgainstSavings;
 use App\Models\PeriodicSpend;
 use App\Models\Spend;
+use App\Models\User;
+use App\Services\Banking\PlaidHttpClient;
+use App\Services\Banking\PlaidSync;
 use App\Services\Currency\ExchangeRateProvider;
 use App\Services\Currency\FrankfurterExchangeRateProvider;
+use ChkltLabs\LaravelPlaid\Events\ApplyingSync;
+use ChkltLabs\LaravelPlaid\LaravelTransport;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
 use Pgvector\Laravel\Schema as PgvectorSchema;
@@ -28,9 +34,12 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ExchangeRateProvider::class, FrankfurterExchangeRateProvider::class);
         $this->app->singleton(EmbeddingSpec::class, fn () => EmbeddingSpec::fromConfig());
 
+        $this->app->bind(LaravelTransport::class, PlaidHttpClient::class);
+
         Schema::defaultStringLength(191);
 
         Relation::enforceMorphMap([
+            'user' => User::class,
             'spend' => Spend::class,
             'periodic_spend' => PeriodicSpend::class,
             'loan_against_savings' => LoanAgainstSavings::class,
@@ -46,6 +55,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot()
     {
+        Event::listen(ApplyingSync::class, [PlaidSync::class, 'handle']);
+
         PgvectorSchema::register();
         $this->loadMigrationsFrom(database_path('migrations/pgsql'));
         PgsqlMigrationHooks::register();

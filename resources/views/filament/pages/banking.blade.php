@@ -83,7 +83,7 @@
                                 } }}
                             </span>
                         </div>
-                        <small data-money>Connection #{{ $connection->id }} · {{ $connection->accounts->where('available_for_sync', true)->pluck('name')->join(', ') ?: 'No current accounts' }}</small>
+                        <small data-money>Connection #{{ $connection->id }} · {{ $connection->ledgerFeeds->where('available_for_sync', true)->pluck('name')->join(', ') ?: 'No current accounts' }}</small>
                         <div class="eg-bank-actions">
                             @if($configured && $connection->status !== 'revoking')
                                 @if($connection->status === 'reauthorize')

@@ -220,7 +220,7 @@ class Banking extends Page
         return [
             'configured' => $client->configured(), 'environment' => $client->environment(),
             'connections' => BankConnection::forUser($owner)->where('environment', $client->environment())
-                ->where('status', '!=', 'disconnected')->with('accounts')->orderBy('institution')->get(),
+                ->where('status', '!=', 'disconnected')->with('ledgerFeeds')->orderBy('institution')->get(),
             'targets' => ['account' => $accounts, 'card' => $cards], 'feeds' => $this->feeds(),
             ...app(Reconciliation::class)->summary($owner),
         ];

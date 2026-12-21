@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "4adc22bdba3931bca75363cadafc7872",
+    "content-hash": "0cf0044c467af9901a35f4811c1f5799",
     "packages": [
         {
             "name": "anourvalar/eloquent-serialize",
@@ -759,6 +759,65 @@
                 }
             ],
             "time": "2026-03-20T21:10:52+00:00"
+        },
+        {
+            "name": "chkltlabs/laravel-plaid",
+            "version": "v1.0.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/chkltlabs/laravel-plaid.git",
+                "reference": "bd4a60ad9ee4f63ff1c3c608d6b6fb39606b2764"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/chkltlabs/laravel-plaid/zipball/bd4a60ad9ee4f63ff1c3c608d6b6fb39606b2764",
+                "reference": "bd4a60ad9ee4f63ff1c3c608d6b6fb39606b2764",
+                "shasum": ""
+            },
+            "require": {
+                "chkltlabs/plaid-sdk-php": "^3.0",
+                "illuminate/console": "^12.0",
+                "illuminate/database": "^12.0",
+                "illuminate/http": "^12.0",
+                "illuminate/support": "^12.0",
+                "php": "^8.3"
+            },
+            "require-dev": {
+                "orchestra/testbench": "^10.0",
+                "phpunit/phpunit": "^11.0"
+            },
+            "type": "library",
+            "extra": {
+                "laravel": {
+                    "providers": [
+                        "ChkltLabs\\LaravelPlaid\\PlaidServiceProvider"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "ChkltLabs\\LaravelPlaid\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "ChkltLabs\\LaravelPlaid\\Tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "test": [
+                    "phpunit"
+                ]
+            },
+            "license": [
+                "MIT"
+            ],
+            "description": "Locally synchronized Plaid accounts, balances, and transactions for Laravel.",
+            "support": {
+                "source": "https://github.com/chkltlabs/laravel-plaid/tree/v1.0.0",
+                "issues": "https://github.com/chkltlabs/laravel-plaid/issues"
+            },
+            "time": "2026-12-21T18:55:57+00:00"
         },
         {
             "name": "chkltlabs/plaid-sdk-php",

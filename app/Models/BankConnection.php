@@ -3,36 +3,31 @@
 namespace App\Models;
 
 use App\Models\Banking\BankFeedAccount;
-use App\Models\Banking\PlaidResponse;
-use App\Models\Traits\BelongsToUser;
-use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Model;
+use ChkltLabs\LaravelPlaid\Models\Connection;
+use Database\Factories\BankConnectionFactory;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-class BankConnection extends Model
+class BankConnection extends Connection
 {
-    use BelongsToUser, HasFactory;
-
-    protected $fillable = ['user_id', 'institution', 'institution_id', 'environment', 'plaid_item_key', 'access_token', 'status', 'last_synced_at', 'cursor'];
-
-    protected $hidden = ['plaid_item_key', 'access_token', 'cursor'];
-
-    protected function casts(): array
+    protected static function newFactory(): BankConnectionFactory
     {
-        return [
-            'access_token' => 'encrypted',
-            'cursor' => 'encrypted',
-            'last_synced_at' => 'datetime',
-        ];
+        return BankConnectionFactory::new();
     }
 
-    public function accounts(): HasMany
+    public function scopeForUser(Builder $query, User $user): Builder
     {
-        return $this->hasMany(BankFeedAccount::class);
+        return $this->scopeOwnedBy($query, $user);
     }
 
-    public function plaidResponses(): HasMany
+    public function user(): BelongsTo
     {
-        return $this->hasMany(PlaidResponse::class);
+        return $this->belongsTo(User::class, 'owner_id');
+    }
+
+    public function ledgerFeeds(): HasMany
+    {
+        return $this->hasMany(BankFeedAccount::class, 'bank_connection_id');
     }
 }

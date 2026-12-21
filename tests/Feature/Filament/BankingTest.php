@@ -105,7 +105,7 @@ class BankingTest extends TestCase
     public function searching_the_directory_checks_coverage_without_creating_a_session_or_requesting_account_data(): void
     {
         $this->actingAs(User::factory()->admin()->create());
-        config(['services.plaid' => ['environment' => 'sandbox', 'client_id' => 'demo', 'secret' => 'demo']]);
+        config(['plaid' => ['environment' => 'sandbox', 'client_id' => 'demo', 'secret' => 'demo'] + config('plaid')]);
         Http::preventStrayRequests();
         Http::fake([
             'https://sandbox.plaid.com/institutions/search' => Http::sequence()->push(['institutions' => [
@@ -127,7 +127,7 @@ class BankingTest extends TestCase
             && $request['country_codes'] === ['US']
             && array_key_exists('products', $request->data()) && $request['products'] === null);
         $this->assertFalse(session()->has('banking.link'));
-        $this->assertDatabaseCount('bank_connections', 0);
+        $this->assertDatabaseCount('plaid_connections', 0);
     }
 
     #[Test]
@@ -135,7 +135,7 @@ class BankingTest extends TestCase
     {
         $connection = BankConnection::factory()->create(['status' => 'reauthorize']);
         $this->actingAs(User::factory()->admin()->create());
-        config(['services.plaid' => ['environment' => 'sandbox', 'client_id' => 'demo', 'secret' => 'demo']]);
+        config(['plaid' => ['environment' => 'sandbox', 'client_id' => 'demo', 'secret' => 'demo'] + config('plaid')]);
         Http::preventStrayRequests();
 
         Livewire::test(Banking::class)->call('startLink', $connection->id)->assertNotFound();
@@ -148,7 +148,7 @@ class BankingTest extends TestCase
     {
         $user = User::factory()->admin()->create();
         $this->actingAs($user);
-        config(['services.plaid' => ['environment' => 'sandbox', 'client_id' => 'demo', 'secret' => 'server-only']]);
+        config(['plaid' => ['environment' => 'sandbox', 'client_id' => 'demo', 'secret' => 'server-only'] + config('plaid')]);
         $base = 'https://sandbox.plaid.com/';
         $session = [
             'finished_at' => '2026-03-01', 'events' => [
@@ -158,7 +158,7 @@ class BankingTest extends TestCase
             'results' => ['item_add_results' => [['institution' => ['name' => 'Chase', 'institution_id' => 'ins_56'], 'public_token' => 'public-test']]],
         ];
         Http::preventStrayRequests();
-        $link = ['link_token' => 'private-token', 'hosted_link_url' => 'https://secure.plaid.com/hl/123', 'request_id' => 'link', 'expiration' => '2026-04-04T12:15:00Z'];
+        $link = ['link_token' => 'private-token', 'hosted_link_url' => 'https://secure.plaid.com/hl/123', 'request_id' => 'link', 'expiration' => now()->addMinutes(15)->toIso8601String()];
         $page = ['added' => [], 'removed' => [], 'modified' => [], 'next_cursor' => 'first', 'has_more' => false,
             'accounts' => [], 'transactions_update_status' => 'HISTORICAL_UPDATE_COMPLETE', 'request_id' => 'sync'];
         $accounts = [
@@ -179,7 +179,7 @@ class BankingTest extends TestCase
         Http::assertSent(fn (Request $request): bool => $request['products'] === ['transactions']
             && $request->hasHeader('PLAID-CLIENT-ID', 'demo') && $request->hasHeader('PLAID-SECRET', 'server-only')
             && ! array_key_exists('client_id', $request->data()) && ! array_key_exists('secret', $request->data())
-            && $request['user']['client_user_id'] === (string) $user->id
+            && $request['user']['client_user_id'] === hash('sha256', 'user|'.$user->id)
             && ($request['enable_multi_item_link'] ?? null) === false
             && str_ends_with($request['hosted_link']['completion_redirect_uri'], '/admin/banking'));
         $this->actingAs(User::factory()->admin()->create());
@@ -201,7 +201,7 @@ class BankingTest extends TestCase
             ->call('disconnect', $connection->id)->assertHasNoErrors();
         $this->assertNull($connection->fresh()->access_token);
         $this->assertSame('disconnected', $connection->fresh()->status);
-        $this->assertSame(['accounts/get', 'transactions/sync'], $connection->plaidResponses()->orderBy('endpoint')->pluck('endpoint')->all());
+        $this->assertSame(['accounts/get', 'transactions/sync'], $connection->responses()->orderBy('endpoint')->pluck('endpoint')->all());
         Http::assertSent(fn (Request $request): bool => $request->url() === $base.'link/token/create'
             && ($request['access_token'] ?? null) === 'very-private'
             && ! array_key_exists('products', $request->data())

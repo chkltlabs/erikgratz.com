@@ -7,6 +7,7 @@ use App\Models\BankConnection;
 use App\Models\Banking\BankFeedAccount as Feed;
 use App\Models\Banking\BankTransaction as Transaction;
 use App\Models\Card;
+use App\Models\Spend;
 use App\Models\User;
 use App\Services\Banking\BankLedger;
 use App\Services\Banking\PlaidClient;
@@ -26,7 +27,7 @@ class PlaidSyncTest extends TestCase
     {
         parent::setUp();
         Http::preventStrayRequests();
-        config(['services.plaid' => ['environment' => 'production', 'client_id' => 'client', 'secret' => 'test-only']]);
+        config(['plaid' => ['environment' => 'production', 'client_id' => 'client', 'secret' => 'test-only'] + config('plaid')]);
     }
 
     private function connection(array $attributes = []): BankConnection
@@ -84,14 +85,14 @@ class PlaidSyncTest extends TestCase
         $sync = app(PlaidSync::class);
         $sync->run($connection);
 
-        $accountSnapshot = $connection->plaidResponses()->where('endpoint', 'accounts/get')->sole();
+        $accountSnapshot = $connection->responses()->where('endpoint', 'accounts/get')->sole();
         $this->assertSame(2500, $accountSnapshot->payload->accounts[0]->balances->limit);
         $this->assertSame('loan-1', $accountSnapshot->payload->accounts[1]->account_id);
         $this->assertSame(['balance'], $accountSnapshot->payload->item->available_products);
         $this->assertStringNotContainsString('Freedom', $accountSnapshot->getRawOriginal('payload'));
         $this->assertArrayNotHasKey('payload', $accountSnapshot->toArray());
 
-        $firstPage = $connection->plaidResponses()->where('endpoint', 'transactions/sync')->oldest('id')->firstOrFail();
+        $firstPage = $connection->responses()->where('endpoint', 'transactions/sync')->oldest('id')->firstOrFail();
         $this->assertSame('GENERAL_MERCHANDISE', $firstPage->payload->added[0]->personal_finance_category->primary);
         $this->assertInstanceOf(\stdClass::class, $firstPage->payload->future_metadata);
 
@@ -109,10 +110,17 @@ class PlaidSyncTest extends TestCase
 
         $confirmed = Transaction::postedActivity()->sole();
         $confirmed->update(['is_confirmed' => true]);
+        $spend = Spend::factory()->create();
+        $pendingTransaction = Transaction::where('is_pending', true)->sole();
+        $pendingTransaction->spend()->associate($spend);
+        $pendingTransaction->update(['is_confirmed' => true]);
         $sync->run($connection);
 
         $this->assertSame('-19.00', $confirmed->fresh()->amount);
         $this->assertTrue($confirmed->fresh()->is_confirmed);
+        $settled = Transaction::whereKeyNot($confirmed->id)->sole();
+        $this->assertTrue($settled->spend->is($spend));
+        $this->assertFalse($settled->is_confirmed);
         $this->assertSame(2, Transaction::postedActivity()->count());
         $this->assertSame(0.0, $card->fresh()->pending);
         $this->assertSame(710.0, $card->fresh()->balance);
@@ -121,9 +129,9 @@ class PlaidSyncTest extends TestCase
 
         $this->assertSame('-10.00', Transaction::sole()->amount);
         $this->assertSame(3, Transaction::withTrashed()->count());
-        $lastPage = $connection->plaidResponses()->where('endpoint', 'transactions/sync')->latest('id')->firstOrFail();
+        $lastPage = $connection->responses()->where('endpoint', 'transactions/sync')->latest('id')->firstOrFail();
         $this->assertSame('posted', $lastPage->payload->removed[0]->transaction_id);
-        $this->assertDatabaseCount('plaid_responses', 7);
+        $this->assertDatabaseCount('plaid_api_responses', 7);
         Http::assertSent(fn (Request $request): bool => ($request['cursor'] ?? null) === 'p2' && $request->hasHeader('PLAID-SECRET', 'test-only') && ! array_key_exists('secret', $request->data()) && $request->hasHeader('Plaid-Version', '2020-09-14'));
     }
 
@@ -138,14 +146,14 @@ class PlaidSyncTest extends TestCase
         $this->artisan('banking:sync')->assertFailed()->doesntExpectOutputToContain('private account details');
 
         $this->assertSame('original', $connection->fresh()->cursor);
-        $this->assertDatabaseCount('plaid_responses', 0);
+        $this->assertDatabaseCount('plaid_api_responses', 0);
         $this->assertSame('retry', $connection->fresh()->status);
         $this->assertDatabaseCount('bank_transactions', 0);
         Http::assertSentCount(2);
     }
 
     #[Test]
-    public function unsupported_currency_keeps_the_cached_response_without_updating_the_ledger(): void
+    public function the_local_copy_keeps_foreign_currency_while_the_site_ledger_projects_usd(): void
     {
         $connection = $this->connection();
         Http::fake([
@@ -154,12 +162,14 @@ class PlaidSyncTest extends TestCase
             ])),
             self::API.'accounts/get' => Http::response($this->accounts(123)),
         ]);
-        $this->artisan('banking:sync')->assertFailed();
-        $this->assertDatabaseCount('bank_feed_accounts', 0);
-        $this->assertDatabaseCount('bank_transactions', 0);
-        $this->assertNull($connection->fresh()->cursor);
-        $this->assertDatabaseCount('plaid_responses', 2);
-        $page = $connection->plaidResponses()->where('endpoint', 'transactions/sync')->sole();
+        $this->artisan('banking:sync')->assertSuccessful();
+        $this->assertDatabaseCount('bank_feed_accounts', 1);
+        $this->assertDatabaseCount('bank_transactions', 1);
+        $this->assertDatabaseCount('plaid_transactions', 2);
+        $this->assertSame('CAD', $connection->transactions()->where('provider_id', 'other')->sole()->iso_currency_code);
+        $this->assertSame('partial', $connection->fresh()->cursor);
+        $this->assertDatabaseCount('plaid_api_responses', 2);
+        $page = $connection->responses()->where('endpoint', 'transactions/sync')->sole();
         $this->assertSame('CAD', $page->payload->added[1]->iso_currency_code);
     }
 
@@ -175,7 +185,7 @@ class PlaidSyncTest extends TestCase
         ]);
 
         $this->artisan('banking:sync')->assertFailed();
-        $this->assertDatabaseCount('plaid_responses', 0);
+        $this->assertDatabaseCount('plaid_api_responses', 0);
         $this->assertDatabaseCount('bank_transactions', 0);
         $this->assertNull($connection->fresh()->cursor);
     }
@@ -221,7 +231,7 @@ class PlaidSyncTest extends TestCase
         $user = User::factory()->admin()->create();
         $client = app(PlaidClient::class);
         Http::fake([
-            self::API.'link/token/create' => Http::response(['link_token' => 'private', 'hosted_link_url' => 'https://secure.plaid.com/hl/123', 'request_id' => 'link', 'expiration' => '2026-04-04T12:15:00Z']),
+            self::API.'link/token/create' => Http::response(['link_token' => 'private', 'hosted_link_url' => 'https://secure.plaid.com/hl/123', 'request_id' => 'link', 'expiration' => now()->addMinutes(15)->toIso8601String()]),
             self::API.'link/token/get' => Http::response(['link_sessions' => [[
                 'finished_at' => '2026-03-01',
                 'results' => ['item_add_results' => $results],
@@ -232,7 +242,7 @@ class PlaidSyncTest extends TestCase
             $client->finish($user);
             $this->fail('Expected bank verification failure.');
         } catch (DomainException) {
-            $this->assertDatabaseCount('bank_connections', 0);
+            $this->assertDatabaseCount('plaid_connections', 0);
             Http::assertSentCount(2);
         }
     }
@@ -264,7 +274,7 @@ class PlaidSyncTest extends TestCase
     {
         Http::fake([self::API.'link/token/create' => Http::response([
             'hosted_link_url' => 'https://secure.plaid.com.example.test/hl/foo', 'link_token' => 'unused',
-            'request_id' => 'link', 'expiration' => '2026-04-04T12:15:00Z',
+            'request_id' => 'link', 'expiration' => now()->addMinutes(15)->toIso8601String(),
         ])]);
         $client = app(PlaidClient::class);
 
@@ -294,7 +304,7 @@ class PlaidSyncTest extends TestCase
         $data['item'] = ['institution_id' => 'ins_example', 'item_id' => 'first'];
         $second = $this->accounts(83);
         $second['item'] = ['institution_id' => 'ins_example', 'item_id' => 'second'];
-        $link = ['link_token' => 'token', 'hosted_link_url' => 'https://secure.plaid.com/hl/123', 'request_id' => 'link', 'expiration' => '2026-04-04T12:15:00Z'];
+        $link = ['link_token' => 'token', 'hosted_link_url' => 'https://secure.plaid.com/hl/123', 'request_id' => 'link', 'expiration' => now()->addMinutes(15)->toIso8601String()];
         Http::fake([
             self::API.'link/token/create' => Http::sequence()->push($link)->push($link),
             self::API.'link/token/get' => Http::sequence()->push($session('one'))->push($session('two')),
@@ -314,10 +324,10 @@ class PlaidSyncTest extends TestCase
 
         $this->assertNotSame($first->id, $other->id);
         $this->assertSame('Wright-Patt Credit Union', $first->institution);
-        $this->assertSame('42.00', $first->accounts()->sole()->balance);
-        $this->assertSame('83.00', $other->accounts()->sole()->balance);
-        $this->assertSame('second', $other->plaidResponses()->where('endpoint', 'accounts/get')->sole()->payload->item->item_id);
-        $this->assertSame('first', $first->plaidResponses()->where('endpoint', 'accounts/get')->sole()->payload->item->item_id);
+        $this->assertSame('42.00', $first->ledgerFeeds()->sole()->balance);
+        $this->assertSame('83.00', $other->ledgerFeeds()->sole()->balance);
+        $this->assertSame('second', $other->responses()->where('endpoint', 'accounts/get')->sole()->payload->item->item_id);
+        $this->assertSame('first', $first->responses()->where('endpoint', 'accounts/get')->sole()->payload->item->item_id);
         $this->assertSame('-20.00', Transaction::sole()->amount);
         $this->assertSame('synced', $first->fresh()->status);
         Http::assertSentCount(10);
@@ -359,7 +369,7 @@ class PlaidSyncTest extends TestCase
     public function sync_does_not_contact_plaid_when_the_server_has_no_keys(): void
     {
         $this->connection();
-        config(['services.plaid.secret' => null]);
+        config(['plaid.secret' => null]);
 
         $this->artisan('banking:sync')->assertSuccessful();
 
@@ -377,7 +387,7 @@ class PlaidSyncTest extends TestCase
         ]);
 
         app(PlaidSync::class)->run($connection);
-        app(BankLedger::class)->map($connection->user, $connection->accounts()->sole()->id, 'card:'.$card->id, true);
+        app(BankLedger::class)->map($connection->user, $connection->ledgerFeeds()->sole()->id, 'card:'.$card->id, true);
 
         $this->assertSame(47.0, $card->fresh()->pending);
         $this->assertSame(42.0, $card->fresh()->balance);
