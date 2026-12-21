@@ -2,36 +2,48 @@
 
 namespace App\Filament\Resources\SimpleFin;
 
-use App\Filament\Resources\SimpleFin\SimpleFinTransactionResource\Pages;
 use App\Filament\Forms\Fields\SpendAssociationField;
+use App\Filament\Resources\SimpleFin\SimpleFinTransactionResource\Pages;
 use App\Models\SimpleFin\SimpleFinTransaction;
-use App\Models\Spend;
 use App\Models\SimpleFinRule;
 use App\Services\SimpleFin\SimpleFinCategorizationService;
-use App\Services\SimpleFin\SimpleFinIntakeService;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
-use Filament\Notifications\Notification;
-use Filament\Schemas\Components\Utilities\Get;
-use Carbon\Carbon;
 use Filament\Forms;
-use Filament\Schemas\Schema;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Auth;
 
 class SimpleFinTransactionResource extends Resource
 {
     protected static ?string $model = SimpleFinTransaction::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-arrows-right-left';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-arrows-right-left';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'SimpleFIN';
+    protected static string|\UnitEnum|null $navigationGroup = 'Banking';
+
+    protected static ?string $modelLabel = 'Transaction';
+
+    public static function canEdit(Model $record): bool
+    {
+        return $record->account?->source === null && parent::canEdit($record);
+    }
+
+    public static function canDelete(Model $record): bool
+    {
+        return $record->account?->source === null && parent::canDelete($record);
+    }
 
     public static function form(Schema $schema): Schema
     {
@@ -41,7 +53,7 @@ class SimpleFinTransactionResource extends Resource
                     ->required()
                     ->maxLength(255),
                 Forms\Components\Select::make('simple_fin_account_id')
-                    ->relationship('account', 'name')
+                    ->relationship('account', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->whereNull('source'))
                     ->required(),
                 Forms\Components\DateTimePicker::make('posted')
                     ->required(),
@@ -78,6 +90,7 @@ class SimpleFinTransactionResource extends Resource
                     ->searchable(),
                 Tables\Columns\TextColumn::make('account.name')
                     ->sortable(),
+                Tables\Columns\IconColumn::make('transfer_pair')->label('Transfer')->boolean()->state(fn (SimpleFinTransaction $record): bool => filled($record->transfer_pair)),
                 Tables\Columns\IconColumn::make('is_pending')
                     ->boolean(),
                 Tables\Columns\IconColumn::make('is_confirmed')
@@ -105,19 +118,6 @@ class SimpleFinTransactionResource extends Resource
                     ),
             ])
             ->headerActions([
-                Action::make('sync')
-                    ->label('Sync & Auto-match')
-                    ->icon('heroicon-o-arrow-path')
-                    ->action(function () {
-                        $user = \Illuminate\Support\Facades\Auth::user();
-                        if ($user) {
-                            SimpleFinIntakeService::fetchAndIntake($user);
-                            Notification::make()
-                                ->title('Transactions synced and auto-categorized')
-                                ->success()
-                                ->send();
-                        }
-                    }),
                 Action::make('recategorize')
                     ->label('Re-categorize All')
                     ->icon('heroicon-o-sparkles')
@@ -125,7 +125,7 @@ class SimpleFinTransactionResource extends Resource
                     ->requiresConfirmation()
                     ->modalDescription('This will run the auto-categorization engine on all unconfirmed transactions.')
                     ->action(function () {
-                        $user = \Illuminate\Support\Facades\Auth::user();
+                        $user = Auth::user();
                         if ($user) {
                             SimpleFinCategorizationService::categorize($user, true);
                             Notification::make()
@@ -142,10 +142,11 @@ class SimpleFinTransactionResource extends Resource
                     ->label('Confirm')
                     ->icon('heroicon-o-check-circle')
                     ->color('success')
-                    ->visible(fn (SimpleFinTransaction $record): bool => $record->spend_id !== null && !$record->is_confirmed)
+                    ->visible(fn (SimpleFinTransaction $record): bool => ! $record->is_pending && ! $record->transfer_pair && $record->spend_id !== null && ! $record->is_confirmed)
                     ->action(fn (SimpleFinTransaction $record) => $record->update(['is_confirmed' => true])),
                 Action::make('assign')
                     ->label('Assign')
+                    ->visible(fn (SimpleFinTransaction $record): bool => ! $record->is_pending && ! $record->transfer_pair)
                     ->icon('heroicon-o-link')
                     ->schema([
                         SpendAssociationField::make('spend', true),
@@ -182,11 +183,11 @@ class SimpleFinTransactionResource extends Resource
                                 ->success()
                                 ->send();
                         }
-                    })
+                    }),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    DeleteBulkAction::make()->authorizeIndividualRecords(fn (SimpleFinTransaction $record): bool => static::canDelete($record)),
                 ]),
             ]);
     }

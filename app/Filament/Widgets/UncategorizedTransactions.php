@@ -33,7 +33,7 @@ class UncategorizedTransactions extends BaseWidget
     {
         return $table
             ->query(
-                SimpleFinTransaction::query()
+                SimpleFinTransaction::query()->postedActivity()
                     ->whereNull('spend_id')
                     ->orderByDesc('posted')
             )

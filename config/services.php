@@ -30,6 +30,13 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'plaid' => [
+        'environment' => env('PLAID_ENV', 'sandbox'),
+        'client_id' => env('PLAID_CLIENT_ID'),
+        'secret' => env('PLAID_SECRET'),
+        'banks' => array_map('trim', explode(',', (string) env('PLAID_BANKS', ''))),
+    ],
+
     'nominatim' => [
         'base_url' => env('NOMINATIM_BASE_URL', 'https://nominatim.openstreetmap.org'),
         'user_agent' => env('NOMINATIM_USER_AGENT', 'ErikGratz.com Activity Map (https://erikgratz.com; contact@erikgratz.com)'),

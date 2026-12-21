@@ -10,24 +10,26 @@ use Leandrocfe\FilamentApexCharts\Widgets\ApexChartWidget;
 class SpendingTrendsChart extends ApexChartWidget
 {
     protected static ?string $chartId = 'SpendingTrendsChart';
+
     protected static ?string $heading = 'Monthly Spending Trends';
+
     protected int|string|array $columnSpan = 2;
 
     protected function getOptions(): array
     {
-        $data = SimpleFinTransaction::query()
+        $data = SimpleFinTransaction::query()->postedActivity()
             ->where('is_confirmed', true)
             ->where('amount', '<', 0)
             ->where('posted', '>=', now()->subMonths(6)->startOfMonth())
             ->select([
                 DB::raw("DATE_FORMAT(posted, '%Y-%m') as month"),
-                DB::raw("ABS(SUM(amount)) as total")
+                DB::raw('ABS(SUM(amount)) as total'),
             ])
             ->groupBy('month')
             ->orderBy('month')
             ->get();
 
-        $months = $data->pluck('month')->map(fn ($m) => Carbon::parse($m . '-01')->format('M Y'))->toArray();
+        $months = $data->pluck('month')->map(fn ($m) => Carbon::parse($m.'-01')->format('M Y'))->toArray();
         $totals = $data->pluck('total')->toArray();
 
         return [

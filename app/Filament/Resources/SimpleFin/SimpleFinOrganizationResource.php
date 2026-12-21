@@ -2,27 +2,37 @@
 
 namespace App\Filament\Resources\SimpleFin;
 
-use App\Filament\Resources\SimpleFin\SimpleFinOrganizationResource\RelationManagers\AccountsRelationManager;
-use Filament\Schemas\Schema;
 use App\Filament\Resources\SimpleFin\SimpleFinOrganizationResource\Pages;
+use App\Filament\Resources\SimpleFin\SimpleFinOrganizationResource\RelationManagers\AccountsRelationManager;
 use App\Models\SimpleFin\SimpleFinOrganization;
-use Filament\Forms;
-use Filament\Infolists\Components\TextEntry;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
-use Filament\Actions\ViewAction;
 use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
+use Filament\Forms;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class SimpleFinOrganizationResource extends Resource
 {
     protected static ?string $model = SimpleFinOrganization::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-building-office';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-building-office';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'SimpleFIN';
+    protected static string|\UnitEnum|null $navigationGroup = 'Banking';
+
+    protected static ?string $modelLabel = 'Institution';
+
+    protected static bool $shouldRegisterNavigation = false;
+
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->where('id', 'not like', 'bank-%');
+    }
 
     public static function form(Schema $schema): Schema
     {

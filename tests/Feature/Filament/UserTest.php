@@ -29,7 +29,7 @@ class UserTest extends Resource
         $user = User::factory()->create(['simple_fin_url' => 'https://example.test/secret-connection']);
         $this->assertArrayNotHasKey('simple_fin_url', $user->toArray());
         Livewire::test(ListUsers::class)
-            ->assertCanSeeTableRecords([$user])->assertSee('Connected')
+            ->assertCanSeeTableRecords([$user])->assertDontSee('SimpleFIN setup token')
             ->assertSee('No panel access')->assertDontSee('secret-connection');
     }
 

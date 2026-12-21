@@ -2,16 +2,35 @@
 
 namespace App\Models\SimpleFin;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class SimpleFinTransaction extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
+
+    public const DELETED_AT = 'removed_at';
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope('feedOwner', function (Builder $query): void {
+            if (auth()->check()) {
+                $query->whereHas('account');
+            }
+        });
+    }
+
+    public function scopePostedActivity(Builder $query): Builder
+    {
+        return $query->where('is_pending', false)->whereNull('transfer_pair');
+    }
 
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     protected $fillable = [

@@ -174,9 +174,9 @@ class CardResource extends Resource
                             ->options(PointsProgram::asSelectArray()),
                     ]),
                 Select::make('simple_fin_account_id')
-                    ->label('SimpleFIN Account')
+                    ->label('Historical bank account')
                     ->options(function (?Card $record = null) {
-                        $query = SimpleFinAccount::query();
+                        $query = SimpleFinAccount::query()->whereNull('source');
                         if ($record && $record->user_id) {
                             $query->where('user_id', $record->user_id);
                         }
@@ -185,10 +185,11 @@ class CardResource extends Resource
                     })
                     ->searchable()
                     ->dehydrated(false)
-                    ->formatStateUsing(fn (?Card $record = null) => $record?->simpleFinAccount?->id)
+                    ->formatStateUsing(fn (?Card $record = null): ?string => $record?->simpleFinAccount()->whereNull('source')->value('id'))
+                    ->visible(fn (?Card $record = null): bool => $record && SimpleFinAccount::whereNull('source')->where('user_id', $record->user_id)->exists())
                     ->afterStateUpdated(function ($state, Card $record) {
                         // Unset previous association
-                        SimpleFinAccount::where('associated_type', 'card')
+                        SimpleFinAccount::whereNull('source')->where('associated_type', 'card')
                             ->where('associated_id', $record->id)
                             ->update([
                                 'associated_id' => null,
@@ -196,7 +197,7 @@ class CardResource extends Resource
                             ]);
 
                         if ($state) {
-                            SimpleFinAccount::where('id', $state)->update([
+                            SimpleFinAccount::whereNull('source')->where('user_id', $record->user_id)->where('id', $state)->update([
                                 'associated_id' => $record->id,
                                 'associated_type' => 'card',
                             ]);

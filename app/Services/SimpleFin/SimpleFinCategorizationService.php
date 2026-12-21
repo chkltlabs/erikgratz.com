@@ -3,31 +3,27 @@
 namespace App\Services\SimpleFin;
 
 use App\Models\Payment;
-use App\Models\PeriodicSpend;
 use App\Models\SimpleFin\SimpleFinTransaction;
 use App\Models\SimpleFinRule;
-use App\Models\Spend;
 use App\Models\User;
-use Illuminate\Support\Facades\Log;
 
 class SimpleFinCategorizationService
 {
     /**
      * Categorize transactions for a specific user.
      *
-     * @param User $user
-     * @param bool $includeUnconfirmed Whether to re-categorize transactions that are already matched but not yet confirmed.
+     * @param  bool  $includeUnconfirmed  Whether to re-categorize transactions that are already matched but not yet confirmed.
      */
     public static function categorize(User $user, bool $includeUnconfirmed = false): void
     {
-        $query = SimpleFinTransaction::whereHas('account', function ($query) use ($user) {
+        $query = SimpleFinTransaction::postedActivity()->whereHas('account', function ($query) use ($user) {
             $query->where('user_id', $user->id);
         });
 
         if ($includeUnconfirmed) {
             $query->where(function ($q) {
                 $q->whereNull('spend_id')
-                  ->orWhere('is_confirmed', false);
+                    ->orWhere('is_confirmed', false);
             });
         } else {
             $query->whereNull('spend_id');
@@ -62,7 +58,7 @@ class SimpleFinCategorizationService
     protected static function applyRules(SimpleFinTransaction $transaction): bool
     {
         $rules = SimpleFinRule::all();
-        $text = strtolower($transaction->payee . ' ' . $transaction->description);
+        $text = strtolower($transaction->payee.' '.$transaction->description);
 
         foreach ($rules as $rule) {
             if (str_contains($text, strtolower($rule->pattern))) {
@@ -71,6 +67,7 @@ class SimpleFinCategorizationService
                     'spend_id' => $rule->spend_id,
                     'is_confirmed' => false,
                 ]);
+
                 return true;
             }
         }
@@ -97,6 +94,7 @@ class SimpleFinCategorizationService
                 'spend_id' => $payment->spend_id,
                 'is_confirmed' => false,
             ]);
+
             return true;
         }
 

@@ -2,29 +2,39 @@
 
 namespace App\Filament\Resources\SimpleFin;
 
-use App\Filament\Resources\SimpleFin\SimpleFinAccountResource\RelationManagers\TransactionsRelationManager;
 use App\Filament\Resources\SimpleFin\SimpleFinAccountResource\Pages;
+use App\Filament\Resources\SimpleFin\SimpleFinAccountResource\RelationManagers\TransactionsRelationManager;
 use App\Models\SimpleFin\SimpleFinAccount;
 use App\Models\User;
-use Filament\Forms;
-use Filament\Schemas\Schema;
-use Filament\Infolists\Components\TextEntry;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
-use Filament\Actions\ViewAction;
 use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
+use Filament\Forms;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class SimpleFinAccountResource extends Resource
 {
     protected static ?string $model = SimpleFinAccount::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-credit-card';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-credit-card';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'SimpleFIN';
+    protected static string|\UnitEnum|null $navigationGroup = 'Banking';
+
+    protected static ?string $modelLabel = 'Bank feed';
+
+    protected static bool $shouldRegisterNavigation = false;
+
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->whereNull('source');
+    }
 
     public static function form(Schema $schema): Schema
     {

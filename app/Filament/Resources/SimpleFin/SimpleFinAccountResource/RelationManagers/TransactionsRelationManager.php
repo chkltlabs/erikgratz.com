@@ -3,28 +3,20 @@
 namespace App\Filament\Resources\SimpleFin\SimpleFinAccountResource\RelationManagers;
 
 use App\Filament\Forms\Fields\SpendAssociationField;
-use App\Models\PeriodicSpend;
 use App\Models\SimpleFin\SimpleFinTransaction;
 use App\Models\SimpleFinRule;
-use App\Models\Spend;
-use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\ViewAction;
 use Filament\Forms;
+use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Tables;
-use Filament\Tables\Table;
 use Filament\Tables\Columns\Summarizers\Sum;
+use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Log;
-
-use App\Services\SimpleFin\SimpleFinCategorizationService;
-use App\Services\SimpleFin\SimpleFinIntakeService;
-use Filament\Notifications\Notification;
 use Illuminate\Support\Collection;
 
 class TransactionsRelationManager extends RelationManager
@@ -67,25 +59,13 @@ class TransactionsRelationManager extends RelationManager
                         false: fn (Builder $query) => $query->whereNull('spend_id'),
                     ),
             ])
-            ->headerActions([
-                Action::make('sync')
-                    ->label('Sync & Auto-match')
-                    ->icon('heroicon-o-arrow-path')
-                    ->action(function (RelationManager $livewire) {
-                        SimpleFinIntakeService::fetchAndIntake($livewire->getOwner()->user);
-                        Notification::make()
-                            ->title('Transactions synced and auto-categorized')
-                            ->success()
-                            ->send();
-                    })
-            ])
             ->recordActions([
                 ViewAction::make(),
                 Action::make('confirm')
                     ->label('Confirm')
                     ->icon('heroicon-o-check-circle')
                     ->color('success')
-                    ->visible(fn (SimpleFinTransaction $record): bool => $record->spend_id !== null && !$record->is_confirmed)
+                    ->visible(fn (SimpleFinTransaction $record): bool => $record->spend_id !== null && ! $record->is_confirmed)
                     ->action(fn (SimpleFinTransaction $record) => $record->update(['is_confirmed' => true])),
                 Action::make('assign')
                     ->label('Assign')
@@ -125,7 +105,7 @@ class TransactionsRelationManager extends RelationManager
                                 ->success()
                                 ->send();
                         }
-                    })
+                    }),
             ])
             ->bulkActions([
                 BulkActionGroup::make([

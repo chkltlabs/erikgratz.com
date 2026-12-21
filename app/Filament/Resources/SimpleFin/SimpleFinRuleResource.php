@@ -2,16 +2,16 @@
 
 namespace App\Filament\Resources\SimpleFin;
 
+use App\Filament\Forms\Fields\SpendAssociationField;
 use App\Filament\Resources\SimpleFin\SimpleFinRuleResource\Pages;
 use App\Models\SimpleFinRule;
-use App\Filament\Forms\Fields\SpendAssociationField;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Forms;
-use Filament\Schemas\Schema;
 use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
 
@@ -19,9 +19,11 @@ class SimpleFinRuleResource extends Resource
 {
     protected static ?string $model = SimpleFinRule::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-funnel';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-funnel';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'SimpleFIN';
+    protected static string|\UnitEnum|null $navigationGroup = 'Banking';
+
+    protected static ?string $modelLabel = 'Matching rule';
 
     public static function form(Schema $schema): Schema
     {

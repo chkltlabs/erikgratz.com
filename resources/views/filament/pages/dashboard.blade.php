@@ -3,7 +3,7 @@
 @use('App\Filament\Resources\CardBenefits\CardBenefitResource')
 @use('App\Filament\Resources\Contacts\ContactResource')
 @use('App\Filament\Resources\ActivityResource')
-@use('App\Filament\Resources\SimpleFin\SimpleFinAccountResource')
+@use('App\Filament\Pages\Banking')
 @php
     $link = fn ($key) => Dashboard::getUrl($key === 'today' ? [] : ['view' => $key]);
     $usd = fn ($amount) => ($amount < 0 ? '−' : '').'$'.number_format(abs($amount), 2);
@@ -40,7 +40,7 @@
                     @if($suggestions + $unassigned > 0)
                         <a class="eg-task" href="{{ $link('review') }}#transactions">
                             <x-heroicon-o-arrows-right-left class="eg-icon"/>
-                            <span><b>Review {{ $suggestions + $unassigned }} bank {{ Str::plural('transaction', $suggestions + $unassigned) }}</b><small>SimpleFIN · {{ $suggestions }} suggested · {{ $unassigned }} uncategorized</small></span>
+                            <span><b>Review {{ $suggestions + $unassigned }} bank {{ Str::plural('transaction', $suggestions + $unassigned) }}</b><small>{{ $suggestions }} suggested · {{ $unassigned }} uncategorized</small></span>
                             <x-heroicon-o-chevron-right/>
                         </a>
                     @endif
@@ -164,8 +164,8 @@
             </div>
         @endif
         @if(in_array($active, ['today','flow']))
-            <a class="eg-freshness" href="{{ SimpleFinAccountResource::getUrl() }}">
-                <x-heroicon-o-clock/> {{ $oldestBalance ? 'Oldest bank balance · '.$oldestBalance->diffForHumans() : 'No bank balance timestamp' }} · Check accounts →
+            <a class="eg-freshness" href="{{ Banking::getUrl() }}">
+                <x-heroicon-o-clock/> {{ $oldestBalance ? 'Oldest bank update · '.$oldestBalance->diffForHumans() : 'Manual balances' }} · Open banking →
             </a>
         @endif
     </div>

@@ -32,6 +32,7 @@ class Kernel extends ConsoleKernel
         $schedule->command('telescope:prune')->daily();
         $schedule->command('horizon:snapshot')->everyFiveMinutes();
         $schedule->job(HourlyUpkeep::class)->hourly();
+        $schedule->command('banking:sync')->everySixHours()->withoutOverlapping(60);
         $schedule->job(DailyUpkeep::class)->dailyAt('20:00');
         $schedule->job(IngestTravelPromos::class)->dailyAt('06:30');
         $schedule->command('fx:refresh')->dailyAt('17:30');

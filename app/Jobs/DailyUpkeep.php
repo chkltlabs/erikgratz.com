@@ -25,8 +25,6 @@ class DailyUpkeep implements ShouldQueue
 
         app(BenefitRefresher::class)->refreshAll();
 
-        Artisan::call('app:simple-fin-intake', ['--start-date' => now()->subDays(14)->toDateString()]);
-
         ZeroISB::dispatch();
         DebitIFB::dispatch();
         GuessISB::dispatch()->delay(600);

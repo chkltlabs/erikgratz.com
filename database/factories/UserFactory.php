@@ -59,7 +59,6 @@ class UserFactory extends Factory
             'is_admin' => true,
             'email' => 'erik@erikgratz.com',
             'password' => Hash::make('15Characters!!!'),
-            'simple_fin_url' => env('SIMPLE_FIN_URL'),
         ] : [
             // This array intentionally empty to stop root user being created in non-local
         ];

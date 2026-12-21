@@ -49,7 +49,7 @@ class AdminPanelProvider extends PanelProvider
             ->sidebarCollapsibleOnDesktop()
             ->globalSearchKeyBindings(['command+k', 'ctrl+k'])
             ->globalSearchFieldSuffix('⌘ / Ctrl K')
-            ->navigationGroups(['Money', 'Travel wallet', 'Inbox', 'SimpleFIN', 'Knowledge', 'Website', 'System'])
+            ->navigationGroups(['Money', 'Travel wallet', 'Inbox', 'Banking', 'Knowledge', 'Website', 'System'])
             ->favicon(asset('images/favicon_io/favicon-32x32.png'))
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\\Filament\\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\\Filament\\Pages')

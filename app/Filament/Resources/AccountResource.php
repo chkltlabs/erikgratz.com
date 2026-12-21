@@ -55,9 +55,9 @@ class AccountResource extends Resource
                     ->default(CurrencyCode::USD->value)
                     ->required(),
                 Select::make('simple_fin_account_id')
-                    ->label('SimpleFIN Account')
+                    ->label('Historical bank account')
                     ->options(function (?Account $record = null) {
-                        $query = SimpleFinAccount::query();
+                        $query = SimpleFinAccount::query()->whereNull('source');
                         if ($record && $record->user_id) {
                             $query->where('user_id', $record->user_id);
                         }
@@ -66,10 +66,11 @@ class AccountResource extends Resource
                     })
                     ->searchable()
                     ->dehydrated(false)
-                    ->formatStateUsing(fn (?Account $record = null) => $record?->simpleFinAccount?->id)
+                    ->formatStateUsing(fn (?Account $record = null): ?string => $record?->simpleFinAccount()->whereNull('source')->value('id'))
+                    ->visible(fn (?Account $record = null): bool => $record && SimpleFinAccount::whereNull('source')->where('user_id', $record->user_id)->exists())
                     ->afterStateUpdated(function ($state, Account $record) {
                         // Unset previous association
-                        SimpleFinAccount::where('associated_type', 'account')
+                        SimpleFinAccount::whereNull('source')->where('associated_type', 'account')
                             ->where('associated_id', $record->id)
                             ->update([
                                 'associated_id' => null,
@@ -77,7 +78,7 @@ class AccountResource extends Resource
                             ]);
 
                         if ($state) {
-                            SimpleFinAccount::where('id', $state)->update([
+                            SimpleFinAccount::whereNull('source')->where('user_id', $record->user_id)->where('id', $state)->update([
                                 'associated_id' => $record->id,
                                 'associated_type' => 'account',
                             ]);

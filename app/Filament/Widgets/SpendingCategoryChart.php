@@ -8,12 +8,14 @@ use Leandrocfe\FilamentApexCharts\Widgets\ApexChartWidget;
 class SpendingCategoryChart extends ApexChartWidget
 {
     protected static ?string $chartId = 'SpendingCategoryChart';
+
     protected static ?string $heading = 'Spending by Category (This Month)';
+
     protected int|string|array $columnSpan = 2;
 
     protected function getOptions(): array
     {
-        $transactions = SimpleFinTransaction::query()
+        $transactions = SimpleFinTransaction::query()->postedActivity()
             ->where('is_confirmed', true)
             ->where('amount', '<', 0)
             ->whereBetween('posted', [now()->startOfMonth(), now()->endOfMonth()])

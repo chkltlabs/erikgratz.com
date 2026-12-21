@@ -77,7 +77,7 @@ class Dashboard extends BaseDashboard
         if (in_array($section, ['today', 'flow'], true)) {
             $data['forecast'] = SpentPayingSaving::getMoneyData(currentOnly: $section === 'today');
             $data['month'] = $data['forecast'][now()->format('M')];
-            $data['oldestBalance'] = SimpleFinAccount::query()->oldest('balance_date')->first()?->balance_date;
+            $data['oldestBalance'] = SimpleFinAccount::query()->where('use_balance', true)->whereNotNull('balance_date')->oldest('balance_date')->first()?->balance_date;
         }
 
         if (in_array($section, ['today', 'travel'], true)) {
@@ -92,8 +92,8 @@ class Dashboard extends BaseDashboard
                 ->with('spend')->get()
                 ->filter(fn (Payment $payment): bool => ! $payment->isConfirmed() && $payment->scheduledDate()->lte(today()))
                 ->sortBy(fn (Payment $payment) => $payment->scheduledDate())->values();
-            $data['suggestions'] = SimpleFinTransaction::query()->whereNotNull('spend_id')->where('is_confirmed', false)->count();
-            $data['unassigned'] = SimpleFinTransaction::query()->whereNull('spend_id')->count();
+            $data['suggestions'] = SimpleFinTransaction::query()->postedActivity()->whereNotNull('spend_id')->where('is_confirmed', false)->count();
+            $data['unassigned'] = SimpleFinTransaction::query()->postedActivity()->whereNull('spend_id')->count();
             $data['unread'] = Contact::query()->where('status', 'unread')->count();
         }
 

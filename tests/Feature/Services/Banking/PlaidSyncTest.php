@@ -1,0 +1,245 @@
+<?php
+
+namespace Tests\Feature\Services\Banking;
+
+use App\Jobs\ZeroISB;
+use App\Models\BankConnection;
+use App\Models\Card;
+use App\Models\SimpleFin\SimpleFinAccount as Feed;
+use App\Models\SimpleFin\SimpleFinTransaction as Transaction;
+use App\Models\User;
+use App\Services\Banking\BankLedger;
+use App\Services\Banking\PlaidClient;
+use App\Services\Banking\PlaidSync;
+use DomainException;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+class PlaidSyncTest extends TestCase
+{
+    private const API = 'https://production.plaid.com/';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        config(['services.plaid' => ['environment' => 'production', 'client_id' => 'client', 'secret' => 'test-only', 'banks' => ['Chase']]]);
+    }
+
+    private function connection(array $attributes = []): BankConnection
+    {
+        return BankConnection::factory()->create(['environment' => 'production', ...$attributes]);
+    }
+
+    private function accounts(float $balance): array
+    {
+        return [
+            'item' => ['institution_id' => 'ins_56'],
+            'accounts' => [[
+                'account_id' => 'account-1', 'type' => 'credit', 'name' => 'Freedom', 'mask' => '1234',
+                'balances' => ['iso_currency_code' => 'USD', 'current' => $balance, 'available' => null],
+            ]],
+        ];
+    }
+
+    private function transaction(string $id, float $amount, bool $pending = false): array
+    {
+        return [
+            'account_id' => 'account-1', 'transaction_id' => $id,
+            'iso_currency_code' => 'USD', 'amount' => $amount, 'date' => '2026-04-04',
+            'name' => 'Book store', 'pending' => $pending,
+        ];
+    }
+
+    private function page(string $cursor, array $added = [], array $modified = [], array $removed = [], bool $more = false): array
+    {
+        return ['added' => $added, 'modified' => $modified, 'removed' => $removed, 'next_cursor' => $cursor, 'has_more' => $more];
+    }
+
+    #[Test]
+    public function sync_handles_pagination_posting_corrections_and_removals_without_double_counting_a_payment(): void
+    {
+        $this->travelTo(now()->setDate(2026, 4, 4));
+        $connection = $this->connection();
+        $card = Card::factory()->for($connection->user)->create(['balance' => 1000, 'pending' => 0, 'interest_saving_balance' => 300, 'due_date' => 4]);
+        Http::fake([
+            self::API.'transactions/sync' => Http::sequence()
+                ->push($this->page('p1', [$this->transaction('pending', 9, true)], more: true))
+                ->push($this->page('p2', [$this->transaction('posted', 20)]))
+                ->push($this->page('p3', [[...$this->transaction('settled', 10), 'pending_transaction_id' => 'pending']], [$this->transaction('posted', 19)]))
+                ->push($this->page('p4', removed: [['transaction_id' => 'posted']])),
+            self::API.'accounts/get' => Http::sequence()->push($this->accounts(700))->push($this->accounts(710))->push($this->accounts(691)),
+        ]);
+        $sync = app(PlaidSync::class);
+        $sync->run($connection);
+
+        $feed = Feed::sole();
+        $this->assertSame('Freedom ••1234', $feed->name);
+        $this->assertNull($feed->available_balance);
+        $this->assertSame(1000.0, $card->fresh()->balance);
+        $this->assertSame('p2', $connection->fresh()->cursor);
+        $this->assertSame(1, Transaction::postedActivity()->count());
+        app(BankLedger::class)->map($connection->user, $feed->id, 'card:'.$card->id, true);
+        $this->assertSame(9.0, $card->fresh()->pending);
+        (new ZeroISB)->handle();
+        $this->assertSame(700.0, $card->fresh()->balance);
+        $this->assertEquals(0, $card->fresh()->interest_saving_balance);
+
+        $confirmed = Transaction::postedActivity()->sole();
+        $confirmed->update(['is_confirmed' => true]);
+        $sync->run($connection);
+
+        $this->assertSame('-19.00', $confirmed->fresh()->amount);
+        $this->assertTrue($confirmed->fresh()->is_confirmed);
+        $this->assertSame(2, Transaction::postedActivity()->count());
+        $this->assertSame(0.0, $card->fresh()->pending);
+        $this->assertSame(710.0, $card->fresh()->balance);
+
+        $sync->run($connection);
+
+        $this->assertSame('-10.00', Transaction::sole()->amount);
+        $this->assertSame(3, Transaction::withTrashed()->count());
+        Http::assertSent(fn (Request $request): bool => ($request['cursor'] ?? null) === 'p2' && $request->hasHeader('PLAID-SECRET', 'test-only'));
+    }
+
+    #[Test]
+    public function an_interrupted_second_page_never_commits_the_first_page_or_logs_the_bank_response(): void
+    {
+        $connection = $this->connection(['cursor' => 'original']);
+        Http::fake([self::API.'transactions/sync' => Http::sequence()
+            ->push($this->page('next', [$this->transaction('pending', 9)], more: true))
+            ->push(['error_message' => 'private account details'], 503)]);
+
+        $this->artisan('banking:sync')->assertFailed()->doesntExpectOutputToContain('private account details');
+
+        $this->assertSame('original', $connection->fresh()->cursor);
+        $this->assertSame('retry', $connection->fresh()->status);
+        $this->assertDatabaseCount('simple_fin_transactions', 0);
+        Http::assertSentCount(2);
+    }
+
+    #[Test]
+    public function unsupported_currency_rolls_back_every_row_and_balance(): void
+    {
+        $connection = $this->connection();
+        Http::fake([
+            self::API.'transactions/sync' => Http::response($this->page('partial', [
+                $this->transaction('first', 10), [...$this->transaction('other', 20), 'iso_currency_code' => 'CAD'],
+            ])),
+            self::API.'accounts/get' => Http::response($this->accounts(123)),
+        ]);
+        $this->artisan('banking:sync')->assertFailed();
+        $this->assertDatabaseCount('simple_fin_accounts', 0);
+        $this->assertDatabaseCount('simple_fin_transactions', 0);
+        $this->assertNull($connection->fresh()->cursor);
+    }
+
+    #[Test]
+    public function suspended_links_do_not_retry_or_send_data_after_consent_expires(): void
+    {
+        $connection = $this->connection();
+        $this->connection(['environment' => 'sandbox']);
+        $this->connection(['institution' => 'Wright-Patt']);
+        Http::fake([self::API.'transactions/sync' => Http::response(['error_code' => 'ITEM_LOGIN_REQUIRED'], 400)]);
+
+        $this->artisan('banking:sync')->assertFailed();
+        $this->artisan('banking:sync')->assertSuccessful();
+
+        $this->assertSame('reauthorize', $connection->fresh()->status);
+        Http::assertSentCount(1);
+    }
+
+    #[Test]
+    public function failed_revocation_pauses_sync_until_the_token_is_removed(): void
+    {
+        $connection = $this->connection();
+        $client = app(PlaidClient::class);
+        Http::fake([self::API.'item/remove' => Http::sequence()->push([], 503)->push(['request_id' => 'ok'])]);
+        try {
+            $client->disconnect($connection);
+            $this->fail('A failed remote revocation should be reported.');
+        } catch (DomainException) {
+            $this->assertSame('revoking', $connection->fresh()->status);
+        }
+        $this->artisan('banking:sync')->assertSuccessful();
+        $client->disconnect($connection);
+        $this->assertNull($connection->fresh()->access_token);
+        $this->assertSame('disconnected', $connection->fresh()->status);
+        Http::assertSentCount(2);
+    }
+
+    #[Test]
+    #[DataProvider('invalidLinks')]
+    public function link_fails_closed_before_exchanging_unverified_tokens(string $event, string $institution, string $id): void
+    {
+        $user = User::factory()->admin()->create();
+        $client = app(PlaidClient::class);
+        Http::fake([
+            self::API.'link/token/create' => Http::response(['link_token' => 'private', 'hosted_link_url' => 'https://secure.plaid.com/hl/123']),
+            self::API.'link/token/get' => Http::response(['link_sessions' => [[
+                'finished_at' => '2026-03-01',
+                'events' => [['event_name' => $event, 'event_metadata' => ['institution_id' => $id]]],
+                'results' => ['item_add_results' => [['institution' => ['institution_id' => 'ins_56', 'name' => $institution], 'public_token' => 'unused']]],
+            ]]]),
+        ]);
+        $client->begin($user, 'Chase', 'https://example.test/admin/banking');
+        try {
+            $client->finish($user);
+            $this->fail('Expected bank verification failure.');
+        } catch (DomainException) {
+            $this->assertDatabaseCount('bank_connections', 0);
+            Http::assertSentCount(2);
+        }
+    }
+
+    #[Test]
+    public function a_missing_account_stops_publishing_without_removing_its_history(): void
+    {
+        $connection = $this->connection();
+        $old = Feed::factory()->for($connection->user)->create([
+            'kind' => 'card', 'source' => 'plaid', 'bank_connection_id' => $connection->id,
+            'use_balance' => true, 'available_for_sync' => true,
+        ]);
+        $transaction = Transaction::factory()->for($old, 'account')->create(['is_confirmed' => true]);
+        Http::fake([
+            self::API.'transactions/sync' => Http::response($this->page('updated')),
+            self::API.'accounts/get' => Http::response($this->accounts(42)),
+        ]);
+
+        $this->artisan('banking:sync')->assertSuccessful();
+
+        $this->assertFalse($old->fresh()->available_for_sync);
+        $this->assertFalse($old->fresh()->use_balance);
+        $this->assertTrue($transaction->fresh()->is_confirmed);
+        Http::assertSentCount(2);
+    }
+
+    #[Test]
+    public function a_non_plaid_redirect_is_refused_before_saving_any_session(): void
+    {
+        Http::fake([self::API.'link/token/create' => Http::response([
+            'hosted_link_url' => 'https://secure.plaid.com.example.test/hl/foo', 'link_token' => 'unused',
+        ])]);
+        $client = app(PlaidClient::class);
+
+        try {
+            $client->begin(User::factory()->admin()->create(), 'Chase', 'https://example.test/admin/banking');
+            $this->fail('An untrusted link must not be used.');
+        } catch (DomainException) {
+            $this->assertFalse(session()->has('banking.link'));
+        }
+        Http::assertSentCount(1);
+    }
+
+    public static function invalidLinks(): array
+    {
+        return [
+            ['SUBMIT_CREDENTIALS', 'Chase', 'ins_56'],
+            ['OPEN_OAUTH', 'Other bank', 'ins_56'],
+            ['OPEN_OAUTH', 'Chase', 'wrong-id'],
+        ];
+    }
+}

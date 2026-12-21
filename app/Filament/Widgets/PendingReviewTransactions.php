@@ -39,7 +39,7 @@ class PendingReviewTransactions extends BaseWidget
     {
         return $table
             ->query(
-                SimpleFinTransaction::query()
+                SimpleFinTransaction::query()->postedActivity()
                     ->whereNotNull('spend_id')
                     ->where('is_confirmed', false)
             )
@@ -49,7 +49,7 @@ class PendingReviewTransactions extends BaseWidget
                     ->label('Undo last confirmation')
                     ->visible(fn (): bool => $this->lastConfirmed !== null)
                     ->action(function (): void {
-                        SimpleFinTransaction::query()->whereKey($this->lastConfirmed)
+                        SimpleFinTransaction::query()->postedActivity()->whereKey($this->lastConfirmed)
                             ->where('is_confirmed', true)->whereNotNull('spend_id')
                             ->update(['is_confirmed' => false]);
                         $this->lastConfirmed = null;

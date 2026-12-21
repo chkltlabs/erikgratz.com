@@ -1,0 +1,157 @@
+<?php
+
+namespace Tests\Feature\Filament;
+
+use App\Filament\Pages\Banking;
+use App\Filament\Resources\SimpleFin\SimpleFinAccountResource;
+use App\Filament\Resources\SimpleFin\SimpleFinTransactionResource;
+use App\Models\Account;
+use App\Models\BankConnection;
+use App\Models\SimpleFin\SimpleFinAccount as Feed;
+use App\Models\SimpleFin\SimpleFinTransaction as Transaction;
+use App\Models\User;
+use Illuminate\Http\Client\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+class BankingTest extends TestCase
+{
+    #[Test]
+    public function banking_requires_an_authenticated_administrator(): void
+    {
+        $this->get(Banking::getUrl())->assertRedirect();
+        $this->actingAs(User::factory()->create())->get(Banking::getUrl())->assertForbidden();
+    }
+
+    #[Test]
+    public function an_admin_can_preview_discard_and_import_with_no_api_configuration(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+        $account = Account::factory()->for($user)->create(['display_name' => 'Household checking']);
+        Http::preventStrayRequests();
+        $csv = "Date,Description,Amount\n04/05/2026,<script>shop</script>,-16.25\n";
+
+        $page = Livewire::test(Banking::class)
+            ->assertSee('Wright-Patt')->assertSee('Household checking')
+            ->call('importFile')->assertHasErrors('statement')
+            ->set('destination', 'account:'.$account->id)
+            ->set('statement', UploadedFile::fake()->createWithContent('wpcu.csv', $csv))
+            ->call('previewFile')->assertHasNoErrors()->assertSee('1 new')->assertSee('&lt;script&gt;shop', false)
+            ->assertDontSee('<script>shop', false)
+            ->call('discard')->assertSet('statement', null)->assertSet('preview', null);
+        $this->assertDatabaseCount('simple_fin_transactions', 0);
+
+        $page->set('statement', UploadedFile::fake()->createWithContent('wpcu.csv', $csv))
+            ->call('previewFile')->set('reverse', true)->assertSet('preview', null)
+            ->set('reverse', false)->call('previewFile')
+            ->call('importFile')->assertHasNoErrors()->assertSee('No balance supplied');
+        $this->assertSame('-16.25', Transaction::sole()->amount);
+        $page->set('publish.'.Feed::sole()->id, true)->call('mapFeed', Feed::sole()->id)->assertHasErrors('banking');
+        Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function other_admins_cannot_see_or_change_bank_feeds(): void
+    {
+        $connection = BankConnection::factory()->create();
+        $feed = Feed::factory()->for($connection->user)->create(['source' => 'plaid', 'kind' => 'card', 'name' => 'Private card', 'bank_connection_id' => $connection->id]);
+        Transaction::factory()->for($feed, 'account')->create();
+        $this->actingAs(User::factory()->admin()->create());
+        Http::preventStrayRequests();
+
+        Livewire::test(Banking::class)->assertDontSee('Private card')->call('disconnect', $connection->id)->assertNotFound();
+        Livewire::test(Banking::class)->call('mapFeed', $feed->id)->assertNotFound();
+        $this->assertSame(0, Transaction::count());
+        $this->assertSame('ready', $connection->fresh()->status);
+        Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function imported_records_are_read_only_and_an_account_can_only_have_one_active_balance_source(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+        $account = Account::factory()->for($user)->create(['balance' => 80]);
+        $connection = BankConnection::factory()->for($user)->create(['status' => 'synced', 'environment' => 'production']);
+        $feed = Feed::factory()->for($user)->create([
+            'bank_connection_id' => $connection->id, 'available_for_sync' => true,
+            'source' => 'plaid', 'kind' => 'account', 'balance' => 145,
+        ]);
+        $statement = Feed::factory()->for($user)->create([
+            'source' => 'file', 'kind' => 'account', 'balance' => 86,
+            'associated_id' => $account->id, 'associated_type' => 'account',
+        ]);
+        $row = Transaction::factory()->for($feed, 'account')->create();
+        $this->get(SimpleFinAccountResource::getUrl('edit', ['record' => $feed]))->assertNotFound();
+        $this->get(SimpleFinTransactionResource::getUrl('edit', ['record' => $row]))->assertForbidden();
+        $this->assertFalse(SimpleFinTransactionResource::canDelete($row));
+
+        $page = Livewire::test(Banking::class)
+            ->set('mapping.'.$feed->id, 'account:'.$account->id)
+            ->set('publish.'.$feed->id, true)->call('mapFeed', $feed->id)->assertHasNoErrors();
+        $this->assertSame(145.0, $account->fresh()->balance);
+        $page->set('publish.'.$statement->id, true)->call('mapFeed', $statement->id)->assertHasErrors('banking');
+        $this->assertFalse($statement->fresh()->use_balance);
+        $page->set('mapping.'.$feed->id, '')->call('mapFeed', $feed->id)->assertHasNoErrors();
+        $this->assertNull($feed->fresh()->associated_id);
+        $this->assertFalse($feed->fresh()->use_balance);
+    }
+
+    #[Test]
+    public function the_hosted_flow_is_bound_to_the_admin_verifies_oauth_encrypts_tokens_and_syncs(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+        config(['services.plaid' => ['environment' => 'sandbox', 'client_id' => 'demo', 'secret' => 'server-only', 'banks' => ['Chase', 'Wright-Patt']]]);
+        $base = 'https://sandbox.plaid.com/';
+        $session = [
+            'finished_at' => '2026-03-01', 'events' => [
+                ['event_name' => 'OPEN_OAUTH', 'event_metadata' => ['institution_id' => 'ins_56']],
+                ['event_name' => 'HANDOFF'],
+            ],
+            'results' => ['item_add_results' => [['institution' => ['name' => 'Chase', 'institution_id' => 'ins_56'], 'public_token' => 'public-test']]],
+        ];
+        Http::preventStrayRequests();
+        Http::fake([
+            $base.'link/token/create' => Http::response(['link_token' => 'private-token', 'hosted_link_url' => 'https://secure.plaid.com/hl/123']),
+            $base.'link/token/get' => Http::sequence()->push(['link_sessions' => []])->push(['link_sessions' => [$session]])->push(['link_sessions' => [$session]]),
+            $base.'item/public_token/exchange' => Http::response(['access_token' => 'very-private']),
+            $base.'transactions/sync' => Http::response(['added' => [], 'removed' => [], 'modified' => [], 'next_cursor' => 'first', 'has_more' => false]),
+            $base.'accounts/get' => Http::response([
+                'item' => ['institution_id' => 'ins_56'],
+                'accounts' => [['name' => 'Test checking', 'type' => 'depository', 'account_id' => 'test', 'balances' => ['current' => 130, 'iso_currency_code' => 'USD']]],
+            ]),
+            $base.'item/remove' => Http::response(['request_id' => 'ok']),
+        ]);
+
+        Livewire::test(Banking::class)->call('startLink', 'Wright-Patt')->assertHasErrors('banking')
+            ->call('startLink', 'Chase')->assertRedirect('https://secure.plaid.com/hl/123');
+        Http::assertSent(fn (Request $request): bool => $request['products'] === ['transactions']
+            && $request['user']['client_user_id'] === (string) $user->id
+            && str_ends_with($request['hosted_link']['completion_redirect_uri'], '/admin/banking'));
+        $this->actingAs(User::factory()->admin()->create());
+        Livewire::test(Banking::class)->call('finishLink')->assertHasErrors('banking');
+        $this->actingAs($user);
+        Livewire::test(Banking::class)->assertSee('Finish connection')
+            ->call('finishLink')->assertHasErrors('banking')
+            ->call('finishLink')->assertHasNoErrors()->assertSee('Test checking')->assertDontSee('very-private');
+        $connection = BankConnection::sole();
+        $this->assertSame('synced', $connection->status);
+        $this->assertNotSame('very-private', $connection->getRawOriginal('access_token'));
+        $this->assertSame('very-private', $connection->access_token);
+        $this->assertArrayNotHasKey('access_token', $connection->toArray());
+        $connection->update(['status' => 'reauthorize']);
+
+        Livewire::test(Banking::class)->call('startLink', 'Chase')->assertRedirect();
+        Livewire::test(Banking::class)->call('finishLink')->assertHasNoErrors()
+            ->call('syncBank', $connection->id)->assertHasNoErrors()
+            ->call('disconnect', $connection->id)->assertHasNoErrors();
+        $this->assertNull($connection->fresh()->access_token);
+        $this->assertSame('disconnected', $connection->fresh()->status);
+        Http::assertSent(fn (Request $request): bool => $request->url() === $base.'link/token/create' && ($request['access_token'] ?? null) === 'very-private');
+    }
+}
