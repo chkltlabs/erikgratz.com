@@ -28,12 +28,33 @@ return new class extends Migration
         $this->renameLedger(reverse: false);
         $this->renameSnapshotAccounts(reverse: false);
 
+        Schema::table('bank_feed_accounts', function (Blueprint $table): void {
+            $table->foreignId('bank_connection_id')->nullable()->constrained('plaid_connections')->nullOnDelete();
+            $table->string('source', 16)->nullable();
+            $table->string('statement_account', 64)->nullable();
+            $table->string('kind', 16)->nullable();
+            $table->boolean('available_for_sync')->default(false);
+            $table->boolean('use_balance')->default(false);
+            $table->decimal('balance', 15, 2)->nullable()->change();
+            $table->decimal('available_balance', 15, 2)->nullable()->change();
+            $table->timestamp('balance_date')->nullable()->change();
+        });
+        Schema::table('bank_transactions', function (Blueprint $table): void {
+            $table->timestamp('removed_at')->nullable();
+            $table->string('transfer_pair', 64)->nullable()->index();
+        });
+
         Schema::table('users', fn (Blueprint $table) => $table->dropColumn('simple_fin_url'));
         Schema::table('bank_institutions', fn (Blueprint $table) => $table->dropColumn('sfin_url'));
     }
 
     public function down(): void
     {
+        Schema::table('bank_transactions', fn (Blueprint $table) => $table->dropColumn(['removed_at', 'transfer_pair']));
+        Schema::table('bank_feed_accounts', function (Blueprint $table): void {
+            $table->dropConstrainedForeignId('bank_connection_id');
+            $table->dropColumn(['source', 'kind', 'use_balance', 'statement_account', 'available_for_sync']);
+        });
         $this->renameLedger(reverse: true);
         $this->renameSnapshotAccounts(reverse: true);
 
@@ -53,7 +74,6 @@ return new class extends Migration
         Schema::table($accounts, function (Blueprint $table) use ($institutionId): void {
             $table->dropForeign([$institutionId]);
             $table->dropForeign(['user_id']);
-            $table->dropForeign(['bank_connection_id']);
         });
 
         foreach ($tables as $old => $new) {
@@ -81,7 +101,6 @@ return new class extends Migration
         Schema::table($tables[$accounts], function (Blueprint $table) use ($columns, $institutionId, $tables, $institutions): void {
             $table->foreign($columns[$institutionId])->references('id')->on($tables[$institutions])->cascadeOnDelete();
             $table->foreign('user_id')->references('id')->on('users')->cascadeOnDelete();
-            $table->foreign('bank_connection_id')->references('id')->on('bank_connections')->nullOnDelete();
         });
         Schema::table($tables[$transactions], function (Blueprint $table) use ($columns, $feedId, $tables, $accounts): void {
             $table->foreign($columns[$feedId])->references('id')->on($tables[$accounts])->cascadeOnDelete();

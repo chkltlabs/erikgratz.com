@@ -14,7 +14,9 @@ use App\Services\Banking\PlaidHttpClient;
 use App\Services\Banking\PlaidSync;
 use App\Services\Currency\ExchangeRateProvider;
 use App\Services\Currency\FrankfurterExchangeRateProvider;
+use ChkltLabs\LaravelPlaid\Events\AccessEnded;
 use ChkltLabs\LaravelPlaid\Events\ApplyingSync;
+use ChkltLabs\LaravelPlaid\Events\SyncStarting;
 use ChkltLabs\LaravelPlaid\LaravelTransport;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Event;
@@ -55,7 +57,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot()
     {
+        Event::listen(SyncStarting::class, [PlaidSync::class, 'authorize']);
         Event::listen(ApplyingSync::class, [PlaidSync::class, 'handle']);
+        Event::listen(AccessEnded::class, [PlaidSync::class, 'stop']);
 
         PgvectorSchema::register();
         $this->loadMigrationsFrom(database_path('migrations/pgsql'));

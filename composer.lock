@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "d0ef0d17fdf094c99e5ef209d9cee834",
+    "content-hash": "ddd93299e2fe86c7142a1f51cb3d967c",
     "packages": [
         {
             "name": "anourvalar/eloquent-serialize",
@@ -762,20 +762,20 @@
         },
         {
             "name": "chkltlabs/laravel-plaid",
-            "version": "v1.0.0",
+            "version": "v1.1.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/chkltlabs/laravel-plaid.git",
-                "reference": "bd4a60ad9ee4f63ff1c3c608d6b6fb39606b2764"
+                "reference": "36a12a40be57f85d88343102e2248cc8102bf33e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/chkltlabs/laravel-plaid/zipball/bd4a60ad9ee4f63ff1c3c608d6b6fb39606b2764",
-                "reference": "bd4a60ad9ee4f63ff1c3c608d6b6fb39606b2764",
+                "url": "https://api.github.com/repos/chkltlabs/laravel-plaid/zipball/36a12a40be57f85d88343102e2248cc8102bf33e",
+                "reference": "36a12a40be57f85d88343102e2248cc8102bf33e",
                 "shasum": ""
             },
             "require": {
-                "chkltlabs/plaid-sdk-php": "^3.0",
+                "chkltlabs/plaid-sdk-php": "^3.1",
                 "illuminate/console": "^12.0",
                 "illuminate/database": "^12.0",
                 "illuminate/http": "^12.0",
@@ -783,8 +783,13 @@
                 "php": "^8.3"
             },
             "require-dev": {
+                "firebase/php-jwt": "^7.3.1",
                 "orchestra/testbench": "^10.0",
                 "phpunit/phpunit": "^11.0"
+            },
+            "suggest": {
+                "ext-openssl": "Required for receiving verified Plaid webhooks.",
+                "firebase/php-jwt": "Install ^7.3.1 to enable verified Plaid webhooks."
             },
             "type": "library",
             "extra": {
@@ -806,23 +811,23 @@
             "description": "Locally synchronized Plaid accounts, balances, and transactions for Laravel.",
             "support": {
                 "issues": "https://github.com/chkltlabs/laravel-plaid/issues",
-                "source": "https://github.com/chkltlabs/laravel-plaid/tree/v1.0.0"
+                "source": "https://github.com/chkltlabs/laravel-plaid/tree/v1.1.0"
             },
-            "time": "2026-12-21T18:55:57+00:00",
-            "published-time": "2026-12-21T19:04:27+00:00"
+            "time": "2026-12-21T19:47:53+00:00",
+            "published-time": "2026-12-21T19:48:28+00:00"
         },
         {
             "name": "chkltlabs/plaid-sdk-php",
-            "version": "3.0.0",
+            "version": "3.1.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/chkltlabs/plaid-sdk-php.git",
-                "reference": "86e5cd0dfc9427281d87f12cafb85eb9397e0497"
+                "reference": "ba0352c8a68bef549e5a6401f88eda9b1ab01d1e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/chkltlabs/plaid-sdk-php/zipball/86e5cd0dfc9427281d87f12cafb85eb9397e0497",
-                "reference": "86e5cd0dfc9427281d87f12cafb85eb9397e0497",
+                "url": "https://api.github.com/repos/chkltlabs/plaid-sdk-php/zipball/ba0352c8a68bef549e5a6401f88eda9b1ab01d1e",
+                "reference": "ba0352c8a68bef549e5a6401f88eda9b1ab01d1e",
                 "shasum": ""
             },
             "require": {
@@ -835,9 +840,19 @@
                 "psr/http-message": "^2.0"
             },
             "require-dev": {
+                "firebase/php-jwt": "^7.3.1",
+                "guzzlehttp/guzzle": "^7.10",
                 "phpunit/phpunit": "^10.0",
+                "psr/simple-cache": "^3.0",
                 "symfony/var-dumper": "^5.0|^6.0|^7.0",
                 "vimeo/psalm": "^6.0"
+            },
+            "suggest": {
+                "ext-openssl": "Required for inbound webhook verification.",
+                "firebase/php-jwt": "Install ^7.3.1 for inbound webhook verification.",
+                "guzzlehttp/guzzle": "Install ^7.10 for concurrent HTTP and async promises.",
+                "psr/log": "Use a PSR-3 logger with the optional request observer.",
+                "psr/simple-cache": "Provide a PSR-16 cache to share webhook verification keys between workers."
             },
             "type": "library",
             "autoload": {
@@ -866,8 +881,8 @@
                 "issues": "https://github.com/chkltlabs/plaid-sdk-php/issues",
                 "source": "https://github.com/chkltlabs/plaid-sdk-php"
             },
-            "time": "2026-12-21T16:58:34+00:00",
-            "published-time": "2026-12-21T17:00:05+00:00"
+            "time": "2026-12-21T19:20:19+00:00",
+            "published-time": "2026-12-21T19:21:36+00:00"
         },
         {
             "name": "composer/class-map-generator",
@@ -2062,6 +2077,81 @@
                 "source": "https://github.com/filamentphp/filament"
             },
             "time": "2026-12-18T12:06:08+00:00"
+        },
+        {
+            "name": "firebase/php-jwt",
+            "version": "v7.3.1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/googleapis/php-jwt.git",
+                "reference": "3fa0862d301f0a84395ae359332315206ae64bf3"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/googleapis/php-jwt/zipball/3fa0862d301f0a84395ae359332315206ae64bf3",
+                "reference": "3fa0862d301f0a84395ae359332315206ae64bf3",
+                "shasum": ""
+            },
+            "require": {
+                "php": "^8.0"
+            },
+            "require-dev": {
+                "guzzlehttp/guzzle": "^7.4||^8.0",
+                "phpfastcache/phpfastcache": "^9.2",
+                "phpseclib/phpseclib": "^3.0||^4.0.1",
+                "phpspec/prophecy-phpunit": "^2.2",
+                "phpunit/phpunit": "^9.5",
+                "psr/cache": "^2.0||^3.0",
+                "psr/http-client": "^1.0",
+                "psr/http-factory": "^1.0"
+            },
+            "suggest": {
+                "ext-sodium": "Support EdDSA (Ed25519) signatures",
+                "paragonie/sodium_compat": "Support EdDSA (Ed25519) signatures when libsodium is not present",
+                "phpseclib/phpseclib": "Support PS256 (RSASSA-PSS) signatures"
+            },
+            "type": "library",
+            "extra": {
+                "component": {
+                    "id": "jwt",
+                    "path": "Jwt",
+                    "entry": "README.md",
+                    "target": "googleapis/php-jwt.git"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Firebase\\JWT\\": "src"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "BSD-3-Clause"
+            ],
+            "authors": [
+                {
+                    "name": "Neuman Vong",
+                    "email": "neuman+pear@twilio.com",
+                    "role": "Developer"
+                },
+                {
+                    "name": "Anant Narayanan",
+                    "email": "anant@php.net",
+                    "role": "Developer"
+                }
+            ],
+            "description": "A simple library to encode and decode JSON Web Tokens (JWT) in PHP. Should conform to the current spec.",
+            "homepage": "https://github.com/googleapis/php-jwt",
+            "keywords": [
+                "jwt",
+                "php"
+            ],
+            "support": {
+                "issues": "https://github.com/googleapis/php-jwt/issues",
+                "source": "https://github.com/googleapis/php-jwt/tree/v7.3.1"
+            },
+            "time": "2026-12-16T02:48:32+00:00",
+            "published-time": "2026-12-16T02:57:56+00:00"
         },
         {
             "name": "fruitcake/php-cors",
@@ -6278,7 +6368,8 @@
             "support": {
                 "source": "https://github.com/php-fig/http-client"
             },
-            "time": "2023-09-23T14:17:50+00:00"
+            "time": "2023-09-23T14:17:50+00:00",
+            "published-time": "2023-09-23T14:18:12+00:00"
         },
         {
             "name": "psr/http-factory",
@@ -6333,7 +6424,8 @@
             "support": {
                 "source": "https://github.com/php-fig/http-factory"
             },
-            "time": "2024-04-15T12:06:14+00:00"
+            "time": "2024-04-15T12:06:14+00:00",
+            "published-time": "2024-05-10T07:32:19+00:00"
         },
         {
             "name": "psr/http-message",
@@ -6386,7 +6478,8 @@
             "support": {
                 "source": "https://github.com/php-fig/http-message/tree/2.0"
             },
-            "time": "2023-04-04T09:54:51+00:00"
+            "time": "2023-04-04T09:54:51+00:00",
+            "published-time": "2023-04-04T09:55:35+00:00"
         },
         {
             "name": "psr/log",

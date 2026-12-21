@@ -78,32 +78,43 @@
                             <b>{{ $connection->institution }}</b>
                             <span @class(['eg-red' => in_array($connection->status, ['reauthorize','retry','revoking'])])>
                                 {{ match($connection->status) {
-                                    'reauthorize' => 'Sign in again', 'retry' => 'Sync incomplete', 'revoking' => 'Stopped · removal pending',
+                                    'reauthorize' => 'Sign in again', 'revoking' => 'Stopped · removal pending', 'disconnected' => 'Plaid access ended',
+                                    'retry' => $connection->health_action === 'wait_for_data' ? 'Waiting for transactions' : 'Sync incomplete',
                                     default => ! $configured ? 'Paused' : ($connection->last_synced_at?->diffForHumans() ?? 'Ready'),
                                 } }}
                             </span>
                         </div>
                         <small data-money>Connection #{{ $connection->id }} · {{ $connection->ledgerFeeds->where('available_for_sync', true)->pluck('name')->join(', ') ?: 'No current accounts' }}</small>
                         <div class="eg-bank-actions">
-                            @if($configured && $connection->status !== 'revoking')
-                                @if($connection->status === 'reauthorize')
+                            @if($configured && ! in_array($connection->status, ['revoking', 'disconnected'], true))
+                                @if($connection->status === 'reauthorize' || $connection->health_action === 'update_link')
                                     <x-filament::button size="sm" wire:click="startLink({{ $connection->id }})">Reauthorize</x-filament::button>
                                 @else
                                     <x-filament::button size="sm" color="gray" wire:click="syncBank({{ $connection->id }})">Sync now</x-filament::button>
                                 @endif
                             @endif
-                            <x-filament::button size="sm" color="danger" outlined wire:click="disconnect({{ $connection->id }})"
-                                wire:confirm="Stop sync and remove Plaid access? Imported history and the last dashboard amounts will remain.">
-                                {{ $connection->status === 'revoking' ? 'Retry removal' : 'Disconnect' }}
-                            </x-filament::button>
+                            @if($connection->status !== 'disconnected')
+                                <x-filament::button size="sm" color="danger" outlined wire:click="disconnect({{ $connection->id }})"
+                                    wire:confirm="Stop sync and remove Plaid access? Imported history and the last dashboard amounts will remain.">
+                                    {{ $connection->status === 'revoking' ? 'Retry removal' : 'Disconnect' }}
+                                </x-filament::button>
+                            @endif
                         </div>
                         <small>Last successful check · {{ $connection->last_synced_at ? $connection->last_synced_at->format('M j, Y · H:i').' UTC' : 'Never' }}</small>
+                        @if($connection->history_status === 'INITIAL_UPDATE_COMPLETE' && in_array($connection->status, ['synced', 'retry'], true))
+                            <small>Plaid is still loading older transactions.</small>
+                        @endif
+                        @if($connection->consent_expires_at?->isFuture() && $connection->consent_expires_at->lt(now()->addWeek()))
+                            <small>Consent expires {{ $connection->consent_expires_at->format('M j, Y') }}.</small>
+                        @endif
                     </div>
                 @endforeach
                 <div class="eg-bank-block">
                     <b>Prefer a file?</b>
                     <p>At Wright-Patt, export from My Accounts → Account History. Choose Quicken for a dated balance when available.</p>
-                    @if($configured)<p>Connected accounts are checked every six hours. Balances may be cached.</p>@endif
+                    @if($configured)
+                        <p>{{ config('plaid.webhook_url') ? 'Plaid updates trigger a refresh. We also check every six hours.' : 'Connected accounts are checked every six hours.' }} Balances may be cached.</p>
+                    @endif
                 </div>
             </section>
 

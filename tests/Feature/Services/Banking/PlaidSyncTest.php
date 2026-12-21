@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\Banking\BankLedger;
 use App\Services\Banking\PlaidClient;
 use App\Services\Banking\PlaidSync;
+use ChkltLabs\Plaid\Testing\Fixtures;
 use DomainException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -203,6 +204,40 @@ class PlaidSyncTest extends TestCase
 
         $this->assertSame('reauthorize', $connection->fresh()->status);
         Http::assertSentCount(1);
+    }
+
+    #[Test]
+    public function a_direct_package_sync_cannot_contact_plaid_for_an_owner_without_admin_access(): void
+    {
+        $connection = $this->connection(['owner_id' => User::factory()->create()->id]);
+
+        $this->artisan('plaid:sync', ['--connection' => $connection->id])->assertFailed();
+
+        Http::assertNothingSent();
+        $this->assertSame(0, $connection->syncRuns()->count());
+    }
+
+    #[Test]
+    public function revoked_plaid_access_stops_publishing_the_feed_and_keeps_imported_transactions(): void
+    {
+        $connection = $this->connection();
+        Http::fake([
+            self::API.'transactions/sync' => Http::response($this->page('p1', [$this->transaction('posted', 20)])),
+            self::API.'accounts/get' => Http::response($this->accounts(700)),
+            self::API.'item/get' => Http::response(Fixtures::item('USER_PERMISSION_REVOKED')),
+        ]);
+        app(PlaidSync::class)->run($connection);
+        $feed = $connection->ledgerFeeds()->sole();
+        $feed->update(['use_balance' => true]);
+        $connection->refresh()->update(['sync_requested_generation' => 1, 'health_requested_generation' => 1]);
+
+        $this->artisan('banking:sync', ['--pending' => true])->assertFailed();
+
+        $this->assertSame('disconnected', $connection->refresh()->status);
+        $this->assertFalse($feed->refresh()->available_for_sync);
+        $this->assertFalse($feed->use_balance);
+        $this->assertDatabaseCount('bank_transactions', 1);
+        Http::assertSentCount(3);
     }
 
     #[Test]

@@ -140,8 +140,10 @@ class Banking extends Page
     {
         $this->attempt(function () use ($client, $sync): void {
             $connection = $client->finish($this->owner());
-            $sync->run($connection);
-            $this->success('Connection verified. Review the balances before using them.');
+            $run = $sync->run($connection);
+            $this->success($run?->status === 'waiting'
+                ? 'Connection verified. Plaid is preparing account history.'
+                : 'Connection verified. Review the balances before using them.');
         });
     }
 
@@ -154,8 +156,8 @@ class Banking extends Page
     public function syncBank(int $id, PlaidSync $sync): void
     {
         $this->attempt(function () use ($id, $sync): void {
-            $sync->run(BankConnection::forUser($this->owner())->findOrFail($id));
-            $this->success('Bank activity updated');
+            $run = $sync->run(BankConnection::forUser($this->owner())->findOrFail($id));
+            $this->success($run?->status === 'waiting' ? 'Plaid is preparing account history.' : 'Bank activity updated');
         });
     }
 
@@ -220,7 +222,8 @@ class Banking extends Page
         return [
             'configured' => $client->configured(), 'environment' => $client->environment(),
             'connections' => BankConnection::forUser($owner)->where('environment', $client->environment())
-                ->where('status', '!=', 'disconnected')->with('ledgerFeeds')->orderBy('institution')->get(),
+                ->where(fn ($query) => $query->where('status', '!=', 'disconnected')->orWhere('health_action', 'stop_sync'))
+                ->with('ledgerFeeds')->orderBy('institution')->get(),
             'targets' => ['account' => $accounts, 'card' => $cards], 'feeds' => $this->feeds(),
             ...app(Reconciliation::class)->summary($owner),
         ];

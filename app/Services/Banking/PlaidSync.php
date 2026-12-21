@@ -5,7 +5,10 @@ namespace App\Services\Banking;
 use App\Models\BankConnection;
 use App\Models\Banking\BankFeedAccount as Feed;
 use App\Models\Banking\BankTransaction as Transaction;
+use ChkltLabs\LaravelPlaid\Events\AccessEnded;
 use ChkltLabs\LaravelPlaid\Events\ApplyingSync;
+use ChkltLabs\LaravelPlaid\Events\SyncStarting;
+use ChkltLabs\LaravelPlaid\Models\SyncRun;
 use ChkltLabs\LaravelPlaid\SyncConnection;
 use DomainException;
 use Illuminate\Support\Str;
@@ -14,13 +17,23 @@ final class PlaidSync
 {
     public function __construct(private PlaidClient $client, private SyncConnection $sync, private BankLedger $ledger) {}
 
-    public function run(BankConnection $connection): void
+    public function run(BankConnection $connection, bool $pendingOnly = false): ?SyncRun
     {
-        if ($connection->owner_type !== 'user' || ! $connection->user?->is_admin || ! $this->client->configured()) {
+        return $pendingOnly ? $this->sync->runPending($connection) : $this->sync->run($connection);
+    }
+
+    public function authorize(SyncStarting $event): void
+    {
+        $connection = $event->connection;
+        if ($connection->owner_type !== 'user' || ! $connection->owner?->is_admin || ! $this->client->configured()) {
             throw new DomainException('This connection is paused.');
         }
+    }
 
-        $this->sync->run($connection);
+    public function stop(AccessEnded $event): void
+    {
+        Feed::where('bank_connection_id', $event->connection->getKey())
+            ->update(['use_balance' => false, 'available_for_sync' => false]);
     }
 
     public function handle(ApplyingSync $event): void

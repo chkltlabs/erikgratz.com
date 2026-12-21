@@ -131,6 +131,27 @@ class BankingTest extends TestCase
     }
 
     #[Test]
+    public function connection_health_explains_waiting_and_ended_access(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin);
+        $config = ['environment' => 'sandbox', 'client_id' => 'demo', 'secret' => 'demo'];
+        config(['plaid' => $config + config('plaid')]);
+        BankConnection::factory()->for($admin)->create([
+            'institution' => 'Waiting credit union', 'status' => 'retry', 'history_status' => 'NOT_READY',
+            'health_action' => 'wait_for_data',
+        ]);
+        BankConnection::factory()->for($admin)->create([
+            'institution' => 'Former credit union', 'status' => 'disconnected', 'health_action' => 'stop_sync',
+            'access_token' => null,
+        ]);
+
+        Livewire::test(Banking::class)
+            ->assertSee('Waiting credit union')->assertSee('Waiting for transactions')
+            ->assertSee('Former credit union')->assertSee('Plaid access ended');
+    }
+
+    #[Test]
     public function an_admin_cannot_reauthorize_someone_elses_connection(): void
     {
         $connection = BankConnection::factory()->create(['status' => 'reauthorize']);
