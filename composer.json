@@ -86,10 +86,5 @@
         }
     },
     "minimum-stability": "stable",
-    "prefer-stable": true,
-    "repositories": [{
-        "name": "chkltlabs-laravel-plaid",
-        "type": "vcs",
-        "url": "https://github.com/chkltlabs/laravel-plaid"
-    }]
+    "prefer-stable": true
 }
