@@ -26,15 +26,15 @@ final class PlaidClient
     public function coverage(string $query): array
     {
         $response = $this->api->searchInstitutions(trim($query));
-        if (! is_array($response['institutions'] ?? null)) {
+        if (! is_array($response->institutions ?? null)) {
             throw new DomainException('Plaid did not return an institution list.');
         }
 
-        return collect($response['institutions'])->map(static fn (array $institution): array => [
-            'name' => $institution['name'],
-            'oauth' => $institution['oauth'] ?? null,
-            'transactions' => in_array('transactions', $institution['products'], true),
-            'balance' => in_array('balance', $institution['products'], true),
+        return collect($response->institutions)->map(static fn (object $institution): array => [
+            'name' => $institution->name,
+            'oauth' => $institution->oauth ?? null,
+            'transactions' => in_array('transactions', $institution->products, true),
+            'balance' => in_array('balance', $institution->products, true),
         ])->all();
     }
 
@@ -47,13 +47,13 @@ final class PlaidClient
 
         $connection = $connectionId === null ? null : $this->connectionForUpdate($user, $connectionId);
         $data = $this->api->createLink((string) $user->id, $returnUrl, $connection?->access_token);
-        $url = $data['hosted_link_url'] ?? '';
-        if (! preg_match('~^https://secure\.plaid\.com/hl/[a-zA-Z0-9_-]+(?:\?.*)?$~D', $url) || empty($data['link_token'])) {
+        $url = $data->hosted_link_url ?? '';
+        if (! preg_match('~^https://secure\.plaid\.com/hl/[a-zA-Z0-9_-]+(?:\?.*)?$~D', $url)) {
             throw new DomainException('Plaid did not return a valid secure link.');
         }
         session()->put('banking.link', Crypt::encrypt([
             'owner' => $user->id, 'environment' => $this->environment(), 'connection_id' => $connectionId,
-            'token' => $data['link_token'], 'expires' => now()->addMinutes(20)->timestamp,
+            'token' => $data->link_token, 'expires' => now()->addMinutes(20)->timestamp,
             'institution_id' => $connection->institution_id ?? null,
         ]));
 
@@ -76,36 +76,33 @@ final class PlaidClient
 
         return Cache::lock('banking:link:'.$user->id, 60)->block(2, function () use ($user, $state): BankConnection {
             $response = $this->api->linkDetails($state['token']);
-            $session = collect($response['link_sessions'] ?? [])->firstWhere('finished_at', '!=', null);
+            $session = collect($response->link_sessions ?? [])->firstWhere('finished_at', '!=', null);
             if (! $session) {
                 throw new DomainException('Waiting for Plaid. Finish the bank sign-in first, then try again.');
             }
             if ($state['connection_id'] !== null) {
                 $connection = $this->connectionForUpdate($user, $state['connection_id']);
-                $handoff = collect($session['events'] ?? [])->firstWhere('event_name', 'HANDOFF');
+                $handoff = collect($session->events ?? [])->firstWhere('event_name', 'HANDOFF');
                 if (! $handoff || $connection->institution_id !== $state['institution_id']
-                    || ($handoff['event_metadata']['institution_id'] ?? $state['institution_id']) !== $connection->institution_id) {
+                    || ($handoff->event_metadata->institution_id ?? $state['institution_id']) !== $connection->institution_id) {
                     throw new DomainException('Plaid did not confirm reauthorization for this connection.');
                 }
                 $connection->update(['status' => 'ready']);
             } else {
-                $results = $session['results']['item_add_results'] ?? [];
-                $result = $results[0] ?? [];
-                $institution = $result['institution'] ?? [];
-                if (count($results) !== 1 || blank($institution['institution_id'] ?? null)
-                    || blank($institution['name'] ?? null) || blank($result['public_token'] ?? null)) {
+                $results = $session->results->item_add_results ?? [];
+                $result = $results[0] ?? null;
+                $institution = $result->institution ?? null;
+                if (count($results) !== 1 || blank($institution->institution_id ?? null)
+                    || blank($institution->name ?? null) || blank($result->public_token ?? null)) {
                     throw new DomainException('Plaid did not return a completed bank connection.');
                 }
-                $token = $this->api->exchangeToken($result['public_token']);
-                if (empty($token['access_token']) || empty($token['item_id'])) {
-                    throw new DomainException('Plaid could not complete the connection.');
-                }
+                $token = $this->api->exchangeToken($result->public_token);
                 $connection = BankConnection::updateOrCreate([
                     'user_id' => $user->id, 'environment' => $this->environment(),
-                    'plaid_item_key' => hash('sha256', $token['item_id']),
+                    'plaid_item_key' => hash('sha256', $token->item_id),
                 ], [
-                    'institution' => $institution['name'], 'institution_id' => $institution['institution_id'],
-                    'access_token' => $token['access_token'], 'status' => 'ready',
+                    'institution' => $institution->name, 'institution_id' => $institution->institution_id,
+                    'access_token' => $token->access_token, 'status' => 'ready',
                 ]);
             }
             session()->forget('banking.link');

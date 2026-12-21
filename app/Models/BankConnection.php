@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Banking\BankFeedAccount;
+use App\Models\Banking\PlaidResponse;
 use App\Models\Traits\BelongsToUser;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -28,5 +29,10 @@ class BankConnection extends Model
     public function accounts(): HasMany
     {
         return $this->hasMany(BankFeedAccount::class);
+    }
+
+    public function plaidResponses(): HasMany
+    {
+        return $this->hasMany(PlaidResponse::class);
     }
 }

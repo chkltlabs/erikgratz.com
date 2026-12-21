@@ -158,8 +158,9 @@ class BankingTest extends TestCase
             'results' => ['item_add_results' => [['institution' => ['name' => 'Chase', 'institution_id' => 'ins_56'], 'public_token' => 'public-test']]],
         ];
         Http::preventStrayRequests();
-        $link = ['link_token' => 'private-token', 'hosted_link_url' => 'https://secure.plaid.com/hl/123'];
-        $page = ['added' => [], 'removed' => [], 'modified' => [], 'next_cursor' => 'first', 'has_more' => false];
+        $link = ['link_token' => 'private-token', 'hosted_link_url' => 'https://secure.plaid.com/hl/123', 'request_id' => 'link', 'expiration' => '2026-04-04T12:15:00Z'];
+        $page = ['added' => [], 'removed' => [], 'modified' => [], 'next_cursor' => 'first', 'has_more' => false,
+            'accounts' => [], 'transactions_update_status' => 'HISTORICAL_UPDATE_COMPLETE', 'request_id' => 'sync'];
         $accounts = [
             'item' => ['institution_id' => 'ins_56', 'item_id' => 'first-item'],
             'accounts' => [['name' => 'Test checking', 'type' => 'depository', 'account_id' => 'test', 'balances' => ['current' => 130, 'iso_currency_code' => 'USD']]],
@@ -167,7 +168,7 @@ class BankingTest extends TestCase
         Http::fake([
             $base.'link/token/create' => Http::sequence()->push($link)->push($link),
             $base.'link/token/get' => Http::sequence()->push(['link_sessions' => []])->push(['link_sessions' => [$session]])->push(['link_sessions' => [$session]]),
-            $base.'item/public_token/exchange' => Http::response(['item_id' => 'first-item', 'access_token' => 'very-private']),
+            $base.'item/public_token/exchange' => Http::response(['item_id' => 'first-item', 'access_token' => 'very-private', 'request_id' => 'exchange']),
             $base.'transactions/sync' => Http::sequence()->push($page)->push($page)->push($page),
             $base.'accounts/get' => Http::sequence()->push($accounts)->push($accounts)->push($accounts),
             $base.'item/remove' => Http::response(['request_id' => 'ok']),
@@ -176,6 +177,8 @@ class BankingTest extends TestCase
         Livewire::test(Banking::class)->assertSee('Connect with Plaid')->assertDontSee('Files only')
             ->call('startLink')->assertRedirect('https://secure.plaid.com/hl/123');
         Http::assertSent(fn (Request $request): bool => $request['products'] === ['transactions']
+            && $request->hasHeader('PLAID-CLIENT-ID', 'demo') && $request->hasHeader('PLAID-SECRET', 'server-only')
+            && ! array_key_exists('client_id', $request->data()) && ! array_key_exists('secret', $request->data())
             && $request['user']['client_user_id'] === (string) $user->id
             && ($request['enable_multi_item_link'] ?? null) === false
             && str_ends_with($request['hosted_link']['completion_redirect_uri'], '/admin/banking'));
@@ -198,6 +201,7 @@ class BankingTest extends TestCase
             ->call('disconnect', $connection->id)->assertHasNoErrors();
         $this->assertNull($connection->fresh()->access_token);
         $this->assertSame('disconnected', $connection->fresh()->status);
+        $this->assertSame(['accounts/get', 'transactions/sync'], $connection->plaidResponses()->orderBy('endpoint')->pluck('endpoint')->all());
         Http::assertSent(fn (Request $request): bool => $request->url() === $base.'link/token/create'
             && ($request['access_token'] ?? null) === 'very-private'
             && ! array_key_exists('products', $request->data())

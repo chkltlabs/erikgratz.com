@@ -7,7 +7,7 @@
     "require": {
         "php": "^8.3",
         "bensampo/laravel-enum": "^6.11",
-        "chkltlabs/plaid-sdk-php": "2.1.0",
+        "chkltlabs/plaid-sdk-php": "3.0.0",
         "filament/filament": "^4.0",
         "guzzlehttp/guzzle": "^7.3",
         "laravel/ai": "^0.7.2",
