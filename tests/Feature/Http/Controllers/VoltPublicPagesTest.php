@@ -4,6 +4,7 @@ namespace Tests\Feature\Http\Controllers;
 
 use App\Events\ContactReqCreated;
 use App\Livewire\Page\Contact;
+use App\Livewire\Page\Home;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Livewire\Livewire;
@@ -18,6 +19,22 @@ class VoltPublicPagesTest extends TestCase
     public function home_returns_ok(): void
     {
         $this->get(route('home'))->assertOk();
+    }
+
+    #[Test]
+    public function home_reads_work_history(): void
+    {
+        $roles = Livewire::test(Home::class)->instance()->jerbs();
+
+        $this->assertSame('Pocketnest', $roles[0]['company']);
+        $this->assertSame('Developer', $roles[1]['title']);
+        $this->assertSame('Internet Things', $roles[2]['company']);
+        $this->assertSame('PHP Developer', $roles[2]['title']);
+
+        $this->get('/home')
+            ->assertOk()
+            ->assertSee('Pocketnest')
+            ->assertSee('Senior Software Engineer, Backend');
     }
 
     #[Test]
