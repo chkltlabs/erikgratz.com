@@ -28,7 +28,6 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         'password',
         'imageUrl',
         'monthly_pay',
-        'simple_fin_url',
     ];
 
     /**
@@ -39,7 +38,6 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
     protected $hidden = [
         'password',
         'remember_token',
-        'simple_fin_url',
     ];
 
     /**

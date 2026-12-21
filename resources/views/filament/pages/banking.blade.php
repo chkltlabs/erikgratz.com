@@ -1,5 +1,5 @@
 @use('App\Filament\Pages\Dashboard')
-@use('App\Filament\Resources\SimpleFin\SimpleFinTransactionResource')
+@use('App\Filament\Resources\Banking\BankTransactionResource')
 @use('App\Filament\Resources\AccountResource')
 @php
     $usd = fn ($value) => $value === null ? '—' : (($value < 0 ? '−' : '').'$'.number_format(abs($value), 2));
@@ -10,7 +10,7 @@
             <a href="#sources" aria-current="page">Sources</a>
             <a href="#mapping">Balances <span>{{ $feeds->count() }}</span></a>
             <a href="#matches">Card payments <span>{{ $pairs->count() }}</span></a>
-            <a href="{{ SimpleFinTransactionResource::getUrl() }}">Transactions →</a>
+            <a href="{{ BankTransactionResource::getUrl() }}">Transactions →</a>
             <a href="{{ Dashboard::getUrl(['view' => 'review']) }}#transactions">Inbox →</a>
         </nav>
 

@@ -8,7 +8,6 @@ use App\Jobs\GuessISB;
 use App\Jobs\ZeroISB;
 use App\Models\Payment;
 use App\Models\Spend;
-use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
@@ -20,7 +19,7 @@ class DailyUpkeepTest extends TestCase
     use RefreshDatabase;
 
     #[Test]
-    public function daily_upkeep_never_calls_retired_bank_connections(): void
+    public function daily_upkeep_runs_without_contacting_bank_connections(): void
     {
         // Prevent other jobs from running if they use classes that might not exist or need mocking
         Bus::fake([
@@ -29,8 +28,7 @@ class DailyUpkeepTest extends TestCase
             GuessISB::class,
         ]);
 
-        User::factory()->create(['simple_fin_url' => 'https://example.com/retired']);
-        Http::fake(['https://example.com/*' => Http::response([])]);
+        Http::fake();
 
         $payment = Payment::factory()->for(Spend::factory()->bare()->noPayments(), 'spend')
             ->create(['paid_on' => today(), 'is_paid' => false]);
@@ -38,7 +36,7 @@ class DailyUpkeepTest extends TestCase
 
         $this->assertFalse($payment->fresh()->is_paid);
 
-        Http::assertNotSent(fn ($request): bool => str_contains($request->url(), 'example.com'));
+        Http::assertNothingSent();
 
         Bus::assertDispatched(ZeroISB::class);
         Bus::assertDispatched(DebitIFB::class);

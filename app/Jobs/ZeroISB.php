@@ -22,7 +22,7 @@ class ZeroISB implements ShouldQueue
     {
         $cards = Card::where('due_date', now()->day)->get();
         foreach ($cards as $card) {
-            if (! $card->simpleFinAccount()->where('use_balance', true)->exists()) {
+            if (! $card->bankFeedAccount()->where('use_balance', true)->exists()) {
                 $card->balance -= $card->interest_saving_balance;
             }
             $card->interest_saving_balance = 0;

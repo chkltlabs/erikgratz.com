@@ -2,7 +2,7 @@
 
 namespace App\Services\Banking;
 
-use App\Models\SimpleFin\SimpleFinAccount as Feed;
+use App\Models\Banking\BankFeedAccount as Feed;
 use App\Models\User;
 use DomainException;
 use Illuminate\Http\UploadedFile;
@@ -51,7 +51,7 @@ final class StatementImport
 
             if ($approval !== null) {
                 $feed->fill([
-                    'simple_fin_organization_id' => $this->ledger->organization('Statement imports'),
+                    'bank_institution_id' => $this->ledger->organization('Statement imports'),
                     'source' => 'file', 'kind' => $kind, 'currency' => 'USD', 'name' => $account->name,
                 ]);
                 $feed->statement_account ??= $statement['account'];

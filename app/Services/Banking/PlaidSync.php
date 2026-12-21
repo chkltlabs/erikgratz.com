@@ -3,8 +3,8 @@
 namespace App\Services\Banking;
 
 use App\Models\BankConnection;
-use App\Models\SimpleFin\SimpleFinAccount as Feed;
-use App\Models\SimpleFin\SimpleFinTransaction as Transaction;
+use App\Models\Banking\BankFeedAccount as Feed;
+use App\Models\Banking\BankTransaction as Transaction;
 use DomainException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -13,7 +13,7 @@ use Throwable;
 
 final class PlaidSync
 {
-    public function __construct(private PlaidClient $client, private BankLedger $ledger) {}
+    public function __construct(private PlaidApi $api, private BankLedger $ledger) {}
 
     public function run(BankConnection $connection): void
     {
@@ -23,8 +23,8 @@ final class PlaidSync
         }
         try {
             $connection->refresh();
-            if (! $connection->user->is_admin || ! $this->client->configured() || ! $connection->access_token
-                || $connection->environment !== $this->client->environment()
+            if (! $connection->user->is_admin || ! $this->api->configured() || ! $connection->access_token
+                || $connection->environment !== $this->api->environment()
                 || ! in_array($connection->status, ['ready', 'synced', 'retry'], true)) {
                 throw new DomainException('This connection is paused.');
             }
@@ -43,11 +43,11 @@ final class PlaidSync
 
     private function fetch(BankConnection $connection): void
     {
-        $access = ['access_token' => $connection->access_token];
+        $accessToken = $connection->access_token;
         $cursor = $connection->cursor;
         $changes = [];
         do {
-            $page = $this->client->request('transactions/sync', $access + array_filter(['cursor' => $cursor, 'count' => 500]));
+            $page = $this->api->transactions($accessToken, $cursor);
             if (($page['transactions_update_status'] ?? null) === 'NOT_READY') {
                 throw new DomainException('The bank is preparing transactions. Sync again shortly.');
             }
@@ -61,7 +61,7 @@ final class PlaidSync
             $cursor = $page['next_cursor'];
         } while ($page['has_more']);
 
-        $response = $this->client->request('accounts/get', $access);
+        $response = $this->api->accounts($accessToken);
         if (empty($response['accounts']) || ($response['item']['institution_id'] ?? null) !== $connection->institution_id
             || ($connection->plaid_item_key && $connection->plaid_item_key !== hash('sha256', $response['item']['item_id'] ?? ''))) {
             throw new DomainException('The linked accounts could not be verified.');
@@ -90,7 +90,7 @@ final class PlaidSync
                 ], [
                     'name' => Str::limit($account['name'], 140, '').(empty($account['mask']) ? '' : ' ••'.substr($account['mask'], -4)),
                     'source' => 'plaid', 'available_for_sync' => true, 'kind' => $account['type'] === 'credit' ? 'card' : 'account',
-                    'simple_fin_organization_id' => $organization, 'currency' => 'USD',
+                    'bank_institution_id' => $organization, 'currency' => 'USD',
                     'balance' => $balances['current'], 'available_balance' => $balances['available'] ?? null,
                     'balance_date' => $balances['last_updated_datetime'] ?? now(),
                 ]);

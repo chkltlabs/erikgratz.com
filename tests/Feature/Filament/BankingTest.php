@@ -3,12 +3,12 @@
 namespace Tests\Feature\Filament;
 
 use App\Filament\Pages\Banking;
-use App\Filament\Resources\SimpleFin\SimpleFinAccountResource;
-use App\Filament\Resources\SimpleFin\SimpleFinTransactionResource;
+use App\Filament\Resources\Banking\BankFeedAccountResource;
+use App\Filament\Resources\Banking\BankTransactionResource;
 use App\Models\Account;
 use App\Models\BankConnection;
-use App\Models\SimpleFin\SimpleFinAccount as Feed;
-use App\Models\SimpleFin\SimpleFinTransaction as Transaction;
+use App\Models\Banking\BankFeedAccount as Feed;
+use App\Models\Banking\BankTransaction as Transaction;
 use App\Models\User;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
@@ -43,7 +43,7 @@ class BankingTest extends TestCase
             ->call('previewFile')->assertHasNoErrors()->assertSee('1 new')->assertSee('&lt;script&gt;shop', false)
             ->assertDontSee('<script>shop', false)
             ->call('discard')->assertSet('statement', null)->assertSet('preview', null);
-        $this->assertDatabaseCount('simple_fin_transactions', 0);
+        $this->assertDatabaseCount('bank_transactions', 0);
 
         $page->set('statement', UploadedFile::fake()->createWithContent('wpcu.csv', $csv))
             ->call('previewFile')->set('reverse', true)->assertSet('preview', null)
@@ -86,9 +86,9 @@ class BankingTest extends TestCase
             'associated_id' => $account->id, 'associated_type' => 'account',
         ]);
         $row = Transaction::factory()->for($feed, 'account')->create();
-        $this->get(SimpleFinAccountResource::getUrl('edit', ['record' => $feed]))->assertNotFound();
-        $this->get(SimpleFinTransactionResource::getUrl('edit', ['record' => $row]))->assertForbidden();
-        $this->assertFalse(SimpleFinTransactionResource::canDelete($row));
+        $this->get(BankFeedAccountResource::getUrl('edit', ['record' => $feed]))->assertNotFound();
+        $this->get(BankTransactionResource::getUrl('edit', ['record' => $row]))->assertForbidden();
+        $this->assertFalse(BankTransactionResource::canDelete($row));
 
         $page = Livewire::test(Banking::class)
             ->set('mapping.'.$feed->id, 'account:'.$account->id)
@@ -123,9 +123,9 @@ class BankingTest extends TestCase
             ->set('institutionSearch', 'Unknown')->call('checkCoverage')->assertSee('No matches')
             ->assertDontSee('Wright-Patt Credit Union');
 
-        Http::assertSent(fn (Request $request): bool => $request->data() === [
-            'query' => 'Wright-Patt', 'country_codes' => ['US'], 'products' => null,
-        ]);
+        Http::assertSent(fn (Request $request): bool => $request['query'] === 'Wright-Patt'
+            && $request['country_codes'] === ['US']
+            && array_key_exists('products', $request->data()) && $request['products'] === null);
         $this->assertFalse(session()->has('banking.link'));
         $this->assertDatabaseCount('bank_connections', 0);
     }
@@ -158,15 +158,18 @@ class BankingTest extends TestCase
             'results' => ['item_add_results' => [['institution' => ['name' => 'Chase', 'institution_id' => 'ins_56'], 'public_token' => 'public-test']]],
         ];
         Http::preventStrayRequests();
+        $link = ['link_token' => 'private-token', 'hosted_link_url' => 'https://secure.plaid.com/hl/123'];
+        $page = ['added' => [], 'removed' => [], 'modified' => [], 'next_cursor' => 'first', 'has_more' => false];
+        $accounts = [
+            'item' => ['institution_id' => 'ins_56', 'item_id' => 'first-item'],
+            'accounts' => [['name' => 'Test checking', 'type' => 'depository', 'account_id' => 'test', 'balances' => ['current' => 130, 'iso_currency_code' => 'USD']]],
+        ];
         Http::fake([
-            $base.'link/token/create' => Http::response(['link_token' => 'private-token', 'hosted_link_url' => 'https://secure.plaid.com/hl/123']),
+            $base.'link/token/create' => Http::sequence()->push($link)->push($link),
             $base.'link/token/get' => Http::sequence()->push(['link_sessions' => []])->push(['link_sessions' => [$session]])->push(['link_sessions' => [$session]]),
             $base.'item/public_token/exchange' => Http::response(['item_id' => 'first-item', 'access_token' => 'very-private']),
-            $base.'transactions/sync' => Http::response(['added' => [], 'removed' => [], 'modified' => [], 'next_cursor' => 'first', 'has_more' => false]),
-            $base.'accounts/get' => Http::response([
-                'item' => ['institution_id' => 'ins_56', 'item_id' => 'first-item'],
-                'accounts' => [['name' => 'Test checking', 'type' => 'depository', 'account_id' => 'test', 'balances' => ['current' => 130, 'iso_currency_code' => 'USD']]],
-            ]),
+            $base.'transactions/sync' => Http::sequence()->push($page)->push($page)->push($page),
+            $base.'accounts/get' => Http::sequence()->push($accounts)->push($accounts)->push($accounts),
             $base.'item/remove' => Http::response(['request_id' => 'ok']),
         ]);
 

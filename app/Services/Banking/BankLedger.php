@@ -3,11 +3,11 @@
 namespace App\Services\Banking;
 
 use App\Models\Account;
+use App\Models\Banking\BankFeedAccount as Feed;
+use App\Models\Banking\BankInstitution as Institution;
+use App\Models\Banking\BankTransaction as Transaction;
 use App\Models\Card;
-use App\Models\SimpleFin\SimpleFinAccount as Feed;
-use App\Models\SimpleFin\SimpleFinOrganization as Institution;
-use App\Models\SimpleFin\SimpleFinTransaction as Transaction;
-use App\Models\SimpleFinRule;
+use App\Models\TransactionRule;
 use App\Models\User;
 use DomainException;
 use Illuminate\Support\Collection;
@@ -38,7 +38,7 @@ final class BankLedger
     /** Bank-provided values only. Keep existing category decisions on correction or replay. */
     public function record(Feed $feed, string $key, array $data): Transaction
     {
-        $transaction = Transaction::withTrashed()->firstOrNew(['id' => $key, 'simple_fin_account_id' => $feed->id]);
+        $transaction = Transaction::withTrashed()->firstOrNew(['id' => $key, 'bank_feed_account_id' => $feed->id]);
         $transaction->fill($data);
         $transaction->removed_at = null;
         if ($transaction->transfer_pair && $transaction->isDirty(['amount', 'is_pending', 'posted'])) {
@@ -46,9 +46,9 @@ final class BankLedger
             $transaction->transfer_pair = null;
         }
         if (! $transaction->exists && ! $transaction->is_pending) {
-            $this->rules ??= SimpleFinRule::all();
+            $this->rules ??= TransactionRule::all();
             $text = Str::lower($transaction->payee.' '.$transaction->description);
-            $rule = $this->rules->first(fn (SimpleFinRule $rule): bool => filled($rule->pattern)
+            $rule = $this->rules->first(fn (TransactionRule $rule): bool => filled($rule->pattern)
                 && Str::contains($text, Str::lower($rule->pattern)));
             if ($rule) {
                 $transaction->fill($rule->only(['spend_type', 'spend_id']));
@@ -77,7 +77,7 @@ final class BankLedger
                 && (! $feed->available_for_sync || $feed->connection?->status !== 'synced' || $feed->connection->environment !== 'production')))) {
                 throw new DomainException('A successful live sync or dated statement balance is required.');
             }
-            if ($account->simpleFinAccount()->whereKeyNot($id)->whereNotNull('source')->where('use_balance', true)->exists() && $useBalance) {
+            if ($account->bankFeedAccount()->whereKeyNot($id)->whereNotNull('source')->where('use_balance', true)->exists() && $useBalance) {
                 throw new DomainException('Turn off the previous balance source first.');
             }
 

@@ -4,8 +4,8 @@ namespace App\Filament\Pages;
 
 use App\Models\Account;
 use App\Models\BankConnection;
+use App\Models\Banking\BankFeedAccount as Feed;
 use App\Models\Card;
-use App\Models\SimpleFin\SimpleFinAccount as Feed;
 use App\Models\User;
 use App\Services\Banking\BankLedger;
 use App\Services\Banking\PlaidClient;

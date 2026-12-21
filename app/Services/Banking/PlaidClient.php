@@ -5,32 +5,30 @@ namespace App\Services\Banking;
 use App\Models\BankConnection;
 use App\Models\User;
 use DomainException;
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Facades\Http;
-use Laravel\Telescope\Telescope;
 
 final class PlaidClient
 {
+    public function __construct(private PlaidApi $api) {}
+
     public function environment(): string
     {
-        return (string) config('services.plaid.environment');
+        return $this->api->environment();
     }
 
     public function configured(): bool
     {
-        return in_array($this->environment(), ['sandbox', 'production'], true)
-            && ($this->environment() !== 'sandbox' || app()->environment('local', 'testing'))
-            && filled(config('services.plaid.client_id')) && filled(config('services.plaid.secret'));
+        return $this->api->configured();
     }
 
     /** @return list<array{name: string, oauth: ?bool, transactions: bool, balance: bool}> */
     public function coverage(string $query): array
     {
-        $response = $this->request('institutions/search', [
-            'query' => trim($query), 'country_codes' => ['US'], 'products' => null,
-        ]);
+        $response = $this->api->searchInstitutions(trim($query));
+        if (! is_array($response['institutions'] ?? null)) {
+            throw new DomainException('Plaid did not return an institution list.');
+        }
 
         return collect($response['institutions'])->map(static fn (array $institution): array => [
             'name' => $institution['name'],
@@ -47,22 +45,8 @@ final class PlaidClient
             throw new DomainException('Check your Plaid settings and HTTPS return URL.');
         }
 
-        $payload = [
-            'client_name' => 'Erik Gratz',
-            'language' => 'en',
-            'country_codes' => ['US'],
-            'user' => ['client_user_id' => (string) $user->id],
-            'hosted_link' => ['completion_redirect_uri' => $returnUrl, 'url_lifetime_seconds' => 900],
-        ];
-        if ($connectionId !== null) {
-            $connection = $this->connectionForUpdate($user, $connectionId);
-            $payload['access_token'] = $connection->access_token;
-        } else {
-            $payload['products'] = ['transactions'];
-            $payload['transactions'] = ['days_requested' => 90];
-        }
-
-        $data = $this->request('link/token/create', $payload);
+        $connection = $connectionId === null ? null : $this->connectionForUpdate($user, $connectionId);
+        $data = $this->api->createLink((string) $user->id, $returnUrl, $connection?->access_token);
         $url = $data['hosted_link_url'] ?? '';
         if (! preg_match('~^https://secure\.plaid\.com/hl/[a-zA-Z0-9_-]+(?:\?.*)?$~D', $url) || empty($data['link_token'])) {
             throw new DomainException('Plaid did not return a valid secure link.');
@@ -91,7 +75,7 @@ final class PlaidClient
         }
 
         return Cache::lock('banking:link:'.$user->id, 60)->block(2, function () use ($user, $state): BankConnection {
-            $response = $this->request('link/token/get', ['link_token' => $state['token']]);
+            $response = $this->api->linkDetails($state['token']);
             $session = collect($response['link_sessions'] ?? [])->firstWhere('finished_at', '!=', null);
             if (! $session) {
                 throw new DomainException('Waiting for Plaid. Finish the bank sign-in first, then try again.');
@@ -112,7 +96,7 @@ final class PlaidClient
                     || blank($institution['name'] ?? null) || blank($result['public_token'] ?? null)) {
                     throw new DomainException('Plaid did not return a completed bank connection.');
                 }
-                $token = $this->request('item/public_token/exchange', ['public_token' => $result['public_token']]);
+                $token = $this->api->exchangeToken($result['public_token']);
                 if (empty($token['access_token']) || empty($token['item_id'])) {
                     throw new DomainException('Plaid could not complete the connection.');
                 }
@@ -138,34 +122,8 @@ final class PlaidClient
             if ($connection->environment !== $this->environment()) {
                 throw new DomainException('Restore the original Plaid environment to finish revoking this connection.');
             }
-            $this->request('item/remove', ['access_token' => $connection->access_token]);
+            $this->api->removeItem($connection->access_token);
         }
         $connection->update(['access_token' => null, 'cursor' => null, 'status' => 'disconnected']);
-    }
-
-    public function request(string $endpoint, #[\SensitiveParameter] array $payload): array
-    {
-        if (! $this->configured()) {
-            throw new DomainException('Plaid is disabled. Check server settings.');
-        }
-
-        try {
-            $response = Telescope::withoutRecording(fn () => Http::acceptJson()
-                ->withHeaders(['PLAID-CLIENT-ID' => config('services.plaid.client_id'), 'PLAID-SECRET' => config('services.plaid.secret')])
-                ->withoutRedirecting()->connectTimeout(5)->timeout(20)
-                ->post('https://'.$this->environment().'.plaid.com/'.$endpoint, $payload));
-        } catch (ConnectionException) {
-            throw new DomainException('Plaid is unavailable. Try again later.');
-        }
-
-        if (! $response->successful() || ! is_array($response->json())) {
-            throw new DomainException(match ($response->json('error_code')) {
-                'ITEM_LOGIN_REQUIRED' => 'Reauthorize this bank before syncing again.',
-                'PRODUCT_NOT_READY' => 'Transactions are still being prepared. Sync again shortly.',
-                default => 'Plaid could not complete the request. Check the connection and try again.',
-            }, $response->json('error_code') === 'ITEM_LOGIN_REQUIRED' ? 401 : 0);
-        }
-
-        return $response->json();
     }
 }

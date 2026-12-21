@@ -2,7 +2,7 @@
 
 namespace App\Filament\Widgets;
 
-use App\Models\SimpleFin\SimpleFinTransaction;
+use App\Models\Banking\BankTransaction;
 use Leandrocfe\FilamentApexCharts\Widgets\ApexChartWidget;
 
 class SpendingCategoryChart extends ApexChartWidget
@@ -15,7 +15,7 @@ class SpendingCategoryChart extends ApexChartWidget
 
     protected function getOptions(): array
     {
-        $transactions = SimpleFinTransaction::query()->postedActivity()
+        $transactions = BankTransaction::query()->postedActivity()
             ->where('is_confirmed', true)
             ->where('amount', '<', 0)
             ->whereBetween('posted', [now()->startOfMonth(), now()->endOfMonth()])

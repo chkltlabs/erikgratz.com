@@ -2,7 +2,7 @@
 
 namespace App\Filament\Widgets;
 
-use App\Models\SimpleFin\SimpleFinTransaction;
+use App\Models\Banking\BankTransaction;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Leandrocfe\FilamentApexCharts\Widgets\ApexChartWidget;
@@ -17,7 +17,7 @@ class SpendingTrendsChart extends ApexChartWidget
 
     protected function getOptions(): array
     {
-        $data = SimpleFinTransaction::query()->postedActivity()
+        $data = BankTransaction::query()->postedActivity()
             ->where('is_confirmed', true)
             ->where('amount', '<', 0)
             ->where('posted', '>=', now()->subMonths(6)->startOfMonth())

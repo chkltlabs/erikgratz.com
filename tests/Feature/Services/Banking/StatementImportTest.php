@@ -3,11 +3,11 @@
 namespace Tests\Feature\Services\Banking;
 
 use App\Models\Account;
+use App\Models\Banking\BankFeedAccount as Feed;
+use App\Models\Banking\BankTransaction as Transaction;
 use App\Models\Card;
-use App\Models\SimpleFin\SimpleFinAccount as Feed;
-use App\Models\SimpleFin\SimpleFinTransaction as Transaction;
-use App\Models\SimpleFinRule;
 use App\Models\Spend;
+use App\Models\TransactionRule;
 use App\Models\User;
 use App\Services\Banking\BankLedger;
 use App\Services\Banking\StatementImport;
@@ -26,7 +26,7 @@ class StatementImportTest extends TestCase
         $user = User::factory()->admin()->create();
         $account = Account::factory()->for($user)->create(['balance' => 80]);
         $spend = Spend::factory()->bare()->noPayments()->create();
-        SimpleFinRule::factory()->create(['pattern' => 'coffee', 'spend_id' => $spend->id, 'spend_type' => 'spend']);
+        TransactionRule::factory()->create(['pattern' => 'coffee', 'spend_id' => $spend->id, 'spend_type' => 'spend']);
         $service = app(StatementImport::class);
         $file = UploadedFile::fake()->createWithContent('wpcu.csv', "\xEF\xBB\xBFDate,Description,Amount\n02/10/2026,Coffee,-3.45\n02/10/2026,Coffee,-3.45\n02/13/2026,Pay,\"$1,235.40\"\n");
         $target = 'account:'.$account->id;
@@ -35,8 +35,8 @@ class StatementImportTest extends TestCase
 
         $this->assertSame(3, $preview['new']);
         $this->assertNull($preview['balance']);
-        $this->assertDatabaseCount('simple_fin_accounts', 0);
-        $this->assertDatabaseCount('simple_fin_transactions', 0);
+        $this->assertDatabaseCount('bank_feed_accounts', 0);
+        $this->assertDatabaseCount('bank_transactions', 0);
 
         $service->run($user, $file, $target, false, $preview['digest']);
         $first = Transaction::where('spend_id', $spend->id)->firstOrFail();
@@ -44,10 +44,10 @@ class StatementImportTest extends TestCase
         $repeat = $service->run($user, $file, $target, false, $preview['digest']);
 
         $this->assertSame(3, $repeat['skipped']);
-        $this->assertDatabaseCount('simple_fin_transactions', 3);
+        $this->assertDatabaseCount('bank_transactions', 3);
         $this->assertSame('-3.45', $first->amount);
         $this->assertTrue($first->fresh()->is_confirmed);
-        $this->assertDatabaseHas('simple_fin_transactions', ['amount' => 1235.40]);
+        $this->assertDatabaseHas('bank_transactions', ['amount' => 1235.40]);
         $this->assertSame(80.0, $account->fresh()->balance);
     }
 

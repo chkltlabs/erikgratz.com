@@ -3,10 +3,10 @@
 namespace Tests\Feature\Models;
 
 use App\Models\Activity;
+use App\Models\Banking\BankTransaction;
 use App\Models\Payment;
 use App\Models\Spend;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
-use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 class SpendTest extends TestCase
@@ -56,7 +56,7 @@ class SpendTest extends TestCase
         ]);
 
         // Transaction 1: Confirmed -60
-        \App\Models\SimpleFin\SimpleFinTransaction::factory()->create([
+        BankTransaction::factory()->create([
             'spend_type' => 'spend',
             'spend_id' => $spend->id,
             'amount' => -60.00,
@@ -64,7 +64,7 @@ class SpendTest extends TestCase
         ]);
 
         // Transaction 2: Unconfirmed -50
-        \App\Models\SimpleFin\SimpleFinTransaction::factory()->create([
+        BankTransaction::factory()->create([
             'spend_type' => 'spend',
             'spend_id' => $spend->id,
             'amount' => -50.00,
@@ -78,7 +78,7 @@ class SpendTest extends TestCase
 
     public function test_display_name_attribute(): void
     {
-        $activity = \App\Models\Activity::factory()->create([
+        $activity = Activity::factory()->create([
             'name' => 'Trip',
             'start_date' => '2024-01-01',
             'end_date' => '2024-01-05',

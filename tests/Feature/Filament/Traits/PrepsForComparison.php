@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Pipeline;
 
 trait PrepsForComparison
 {
-    private static array $ignoredGlobalAttributes = ['imageUrl', 'monthly_pay', 'simple_fin_url'];
+    private static array $ignoredGlobalAttributes = ['imageUrl', 'monthly_pay'];
 
     private static function prepModelForComparison(Model $model)
     {

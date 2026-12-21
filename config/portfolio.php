@@ -55,7 +55,7 @@ return [
     [
         'imgUrl' => '/images/webp/net-worth.webp',
         'title' => 'Net worth over time',
-        'text' => 'Accounts, spends, periodic bills, and loans against savings are the ledger. A daily state dump snapshots balances so a Past Stats chart can plot net worth, cash, card debt, and points — including foreign-currency accounts converted to USD. SimpleFIN pulls bank transactions; categorization rules keep me from typing every coffee. The dashboard is the unsentimental version of "are we actually saving."',
+        'text' => 'Accounts, spends, periodic bills, and loans against savings are the ledger. A daily state dump snapshots balances so a Past Stats chart can plot net worth, cash, card debt, and points — including foreign-currency accounts converted to USD. Bank feeds and statement imports bring in transactions, and categorization rules keep me from typing every coffee. The dashboard is the unsentimental version of "are we actually saving."',
     ],
     [
         'imgUrl' => '/images/webp/CCCOutput.webp',

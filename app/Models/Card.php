@@ -3,7 +3,7 @@
 namespace App\Models;
 
 use App\Enums\PointsProgram;
-use App\Models\SimpleFin\SimpleFinAccount;
+use App\Models\Banking\BankFeedAccount;
 use App\Models\Traits\BelongsToUser;
 use App\Models\Traits\GetsDumped;
 use Carbon\Carbon;
@@ -298,8 +298,8 @@ class Card extends Model
         return $date->day(min($day, $date->daysInMonth));
     }
 
-    public function simpleFinAccount(): MorphOne
+    public function bankFeedAccount(): MorphOne
     {
-        return $this->morphOne(SimpleFinAccount::class, 'associated');
+        return $this->morphOne(BankFeedAccount::class, 'associated');
     }
 }

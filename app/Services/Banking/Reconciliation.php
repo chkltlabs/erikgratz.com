@@ -2,7 +2,7 @@
 
 namespace App\Services\Banking;
 
-use App\Models\SimpleFin\SimpleFinTransaction as Transaction;
+use App\Models\Banking\BankTransaction as Transaction;
 use App\Models\User;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
@@ -44,7 +44,7 @@ final class Reconciliation
         }
 
         $expenses = $activity->where('amount', '<', 0);
-        $recurring = $expenses->groupBy(fn (Transaction $row): string => $row->simple_fin_account_id.'|'
+        $recurring = $expenses->groupBy(fn (Transaction $row): string => $row->bank_feed_account_id.'|'
             .Str::lower($row->payee ?: $row->description).'|'.$row->amount)
             ->filter(fn (Collection $group): bool => $group->map(fn (Transaction $row): string => $row->posted->format('Y-m'))->unique()->count() >= 3)
             ->map->first()->take(5);

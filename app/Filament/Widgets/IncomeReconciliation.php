@@ -2,7 +2,7 @@
 
 namespace App\Filament\Widgets;
 
-use App\Models\SimpleFin\SimpleFinTransaction;
+use App\Models\Banking\BankTransaction;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Support\Facades\Auth;
@@ -19,7 +19,7 @@ class IncomeReconciliation extends BaseWidget
         $monthlyPay = (float) ($user->monthly_pay ?? 0);
 
         // Sum of confirmed income transactions for this month
-        $actualIncome = (float) SimpleFinTransaction::query()->postedActivity()
+        $actualIncome = (float) BankTransaction::query()->postedActivity()
             ->whereHas('account', fn ($q) => $q->where('user_id', $user->id))
             ->where('is_confirmed', true)
             ->where('amount', '>', 0)

@@ -3,7 +3,7 @@
 namespace App\Models;
 
 use App\Enums\Period;
-use App\Models\SimpleFin\SimpleFinTransaction;
+use App\Models\Banking\BankTransaction;
 use App\Models\Traits\GetsDumped;
 use App\Models\Traits\HasPayments;
 use Carbon\Carbon;
@@ -216,12 +216,12 @@ class PeriodicSpend extends Model
 
     public function transactions(): MorphMany
     {
-        return $this->morphMany(SimpleFinTransaction::class, 'spend');
+        return $this->morphMany(BankTransaction::class, 'spend');
     }
 
     public function rules(): MorphMany
     {
-        return $this->morphMany(SimpleFinRule::class, 'spend');
+        return $this->morphMany(TransactionRule::class, 'spend');
     }
 
     public function confirmedTransactions(): MorphMany

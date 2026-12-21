@@ -4,9 +4,9 @@ namespace Tests\Feature\Services\Banking;
 
 use App\Jobs\ZeroISB;
 use App\Models\BankConnection;
+use App\Models\Banking\BankFeedAccount as Feed;
+use App\Models\Banking\BankTransaction as Transaction;
 use App\Models\Card;
-use App\Models\SimpleFin\SimpleFinAccount as Feed;
-use App\Models\SimpleFin\SimpleFinTransaction as Transaction;
 use App\Models\User;
 use App\Services\Banking\BankLedger;
 use App\Services\Banking\PlaidClient;
@@ -102,7 +102,7 @@ class PlaidSyncTest extends TestCase
 
         $this->assertSame('-10.00', Transaction::sole()->amount);
         $this->assertSame(3, Transaction::withTrashed()->count());
-        Http::assertSent(fn (Request $request): bool => ($request['cursor'] ?? null) === 'p2' && $request->hasHeader('PLAID-SECRET', 'test-only'));
+        Http::assertSent(fn (Request $request): bool => ($request['cursor'] ?? null) === 'p2' && $request['secret'] === 'test-only' && $request->hasHeader('Plaid-Version', '2020-09-14'));
     }
 
     #[Test]
@@ -117,7 +117,7 @@ class PlaidSyncTest extends TestCase
 
         $this->assertSame('original', $connection->fresh()->cursor);
         $this->assertSame('retry', $connection->fresh()->status);
-        $this->assertDatabaseCount('simple_fin_transactions', 0);
+        $this->assertDatabaseCount('bank_transactions', 0);
         Http::assertSentCount(2);
     }
 
@@ -132,8 +132,8 @@ class PlaidSyncTest extends TestCase
             self::API.'accounts/get' => Http::response($this->accounts(123)),
         ]);
         $this->artisan('banking:sync')->assertFailed();
-        $this->assertDatabaseCount('simple_fin_accounts', 0);
-        $this->assertDatabaseCount('simple_fin_transactions', 0);
+        $this->assertDatabaseCount('bank_feed_accounts', 0);
+        $this->assertDatabaseCount('bank_transactions', 0);
         $this->assertNull($connection->fresh()->cursor);
     }
 
@@ -250,8 +250,9 @@ class PlaidSyncTest extends TestCase
         $data['item'] = ['institution_id' => 'ins_example', 'item_id' => 'first'];
         $second = $this->accounts(83);
         $second['item'] = ['institution_id' => 'ins_example', 'item_id' => 'second'];
+        $link = ['link_token' => 'token', 'hosted_link_url' => 'https://secure.plaid.com/hl/123'];
         Http::fake([
-            self::API.'link/token/create' => Http::response(['link_token' => 'token', 'hosted_link_url' => 'https://secure.plaid.com/hl/123']),
+            self::API.'link/token/create' => Http::sequence()->push($link)->push($link),
             self::API.'link/token/get' => Http::sequence()->push($session('one'))->push($session('two')),
             self::API.'item/public_token/exchange' => Http::sequence()
                 ->push(['item_id' => 'first', 'access_token' => 'access-one'])
@@ -274,6 +275,31 @@ class PlaidSyncTest extends TestCase
         $this->assertSame('-20.00', Transaction::sole()->amount);
         $this->assertSame('synced', $first->fresh()->status);
         Http::assertSentCount(10);
+    }
+
+    #[Test]
+    public function failed_transport_and_invalid_response_do_not_drop_a_revocation_token(): void
+    {
+        $connection = $this->connection(['access_token' => 'saved-token']);
+        $client = app(PlaidClient::class);
+
+        Http::fake([self::API.'item/remove' => Http::sequence()->pushFailedConnection()->push('null')]);
+        try {
+            $client->disconnect($connection);
+            $this->fail('Expected a transport failure.');
+        } catch (DomainException $error) {
+            $this->assertSame('Plaid is unavailable. Try again later.', $error->getMessage());
+        }
+
+        try {
+            $client->disconnect($connection);
+            $this->fail('Expected an invalid response.');
+        } catch (DomainException $error) {
+            $this->assertSame('Plaid returned an invalid response.', $error->getMessage());
+        }
+
+        $this->assertSame('revoking', $connection->fresh()->status);
+        $this->assertSame('saved-token', $connection->fresh()->access_token);
     }
 
     #[Test]

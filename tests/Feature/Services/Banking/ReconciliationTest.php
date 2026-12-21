@@ -3,8 +3,8 @@
 namespace Tests\Feature\Services\Banking;
 
 use App\Filament\Pages\Banking;
-use App\Models\SimpleFin\SimpleFinAccount as Feed;
-use App\Models\SimpleFin\SimpleFinTransaction as Transaction;
+use App\Models\Banking\BankFeedAccount as Feed;
+use App\Models\Banking\BankTransaction as Transaction;
 use App\Models\User;
 use App\Services\Banking\Reconciliation;
 use Livewire\Livewire;

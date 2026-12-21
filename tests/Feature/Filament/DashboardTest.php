@@ -14,13 +14,13 @@ use App\Filament\Resources\Contacts\Pages\ManageContacts;
 use App\Filament\Widgets\PendingReviewTransactions;
 use App\Filament\Widgets\SpendsThisMonth;
 use App\Models\Account;
+use App\Models\Banking\BankTransaction;
 use App\Models\Card;
 use App\Models\CardBenefit;
 use App\Models\Contact;
 use App\Models\LoanAgainstSavings;
 use App\Models\Payment;
 use App\Models\PeriodicSpend;
-use App\Models\SimpleFin\SimpleFinTransaction;
 use App\Models\Spend;
 use App\Models\User;
 use Illuminate\Support\Facades\Event;
@@ -81,7 +81,7 @@ class DashboardTest extends TestCase
         CardBenefit::factory()->for($card)->create(['benefit' => 'Hotel credit', 'next_refresh_at' => today()->addDays(3), 'value' => 75]);
         CardBenefit::factory()->for($card)->create(['benefit' => 'Ignored perk', 'next_refresh_at' => today()->addDay(), 'tracking_mode' => BenefitTrackingMode::Ignore]);
         $contact = Contact::factory()->create(['name' => 'Jordan Lee', 'message' => 'Backend role']);
-        $match = SimpleFinTransaction::factory()->for($spend, 'spend')->create(['is_confirmed' => false]);
+        $match = BankTransaction::factory()->for($spend, 'spend')->create(['is_confirmed' => false]);
 
         $this->get('/admin')->assertOk()->assertSee('Verify 1 payment')->assertSee('Internet bill')
             ->assertSee('Hotel credit')->assertDontSee('Ignored perk')->assertSee('Read 1 new inquiry')
