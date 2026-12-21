@@ -4,8 +4,8 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Concerns\LoadsOnPageLoad;
 use App\Filament\Forms\Fields\SpendAssociationField;
-use App\Models\SimpleFin\SimpleFinTransaction;
-use App\Models\SimpleFinRule;
+use App\Models\Banking\BankTransaction;
+use App\Models\TransactionRule;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Forms;
@@ -39,7 +39,7 @@ class PendingReviewTransactions extends BaseWidget
     {
         return $table
             ->query(
-                SimpleFinTransaction::query()
+                BankTransaction::query()->postedActivity()
                     ->whereNotNull('spend_id')
                     ->where('is_confirmed', false)
             )
@@ -49,7 +49,7 @@ class PendingReviewTransactions extends BaseWidget
                     ->label('Undo last confirmation')
                     ->visible(fn (): bool => $this->lastConfirmed !== null)
                     ->action(function (): void {
-                        SimpleFinTransaction::query()->whereKey($this->lastConfirmed)
+                        BankTransaction::query()->postedActivity()->whereKey($this->lastConfirmed)
                             ->where('is_confirmed', true)->whereNotNull('spend_id')
                             ->update(['is_confirmed' => false]);
                         $this->lastConfirmed = null;
@@ -67,7 +67,7 @@ class PendingReviewTransactions extends BaseWidget
                     ]),
                     Tables\Columns\TextColumn::make('amount')
                         ->money('USD')
-                        ->description(fn (SimpleFinTransaction $record): ?string => $record->posted?->format('M j, Y')),
+                        ->description(fn (BankTransaction $record): ?string => $record->posted?->format('M j, Y')),
                     Tables\Columns\TextColumn::make('spend.display_name')
                         ->prefix('Suggested · ')->wrap()->color('primary'),
                 ])->from('md'),
@@ -77,7 +77,7 @@ class PendingReviewTransactions extends BaseWidget
                     ->label('Confirm')
                     ->icon('heroicon-o-check-circle')
                     ->color('success')
-                    ->action(function (SimpleFinTransaction $record): void {
+                    ->action(function (BankTransaction $record): void {
                         $record->update(['is_confirmed' => true]);
                         $this->lastConfirmed = $record->getKey();
                         $this->dispatch('inbox-updated');
@@ -98,12 +98,12 @@ class PendingReviewTransactions extends BaseWidget
                             ->required(fn (Get $get) => $get('create_rule'))
                             ->visible(fn (Get $get) => $get('create_rule')),
                     ])
-                    ->fillForm(fn (SimpleFinTransaction $record): array => [
+                    ->fillForm(fn (BankTransaction $record): array => [
                         'spend_type' => $record->spend_type,
                         'spend_id' => $record->spend_id,
                         'rule_pattern' => $record->payee ?: $record->description,
                     ])
-                    ->action(function (SimpleFinTransaction $record, array $data) {
+                    ->action(function (BankTransaction $record, array $data) {
                         $record->update([
                             'spend_type' => $data['spend_type'],
                             'spend_id' => $data['spend_id'],
@@ -111,7 +111,7 @@ class PendingReviewTransactions extends BaseWidget
                         ]);
 
                         if ($data['create_rule'] ?? false) {
-                            SimpleFinRule::create([
+                            TransactionRule::create([
                                 'pattern' => $data['rule_pattern'],
                                 'spend_type' => $data['spend_type'],
                                 'spend_id' => $data['spend_id'],
@@ -128,7 +128,7 @@ class PendingReviewTransactions extends BaseWidget
                     ->after(fn () => $this->dispatch('inbox-updated'))
                     ->icon('heroicon-o-x-circle')
                     ->color('danger')
-                    ->action(fn (SimpleFinTransaction $record) => $record->update([
+                    ->action(fn (BankTransaction $record) => $record->update([
                         'spend_type' => null,
                         'spend_id' => null,
                     ])),

@@ -4,7 +4,7 @@ namespace App\Models;
 
 use App\Enums\AccountType;
 use App\Enums\CurrencyCode;
-use App\Models\SimpleFin\SimpleFinAccount;
+use App\Models\Banking\BankFeedAccount;
 use App\Models\Traits\BelongsToUser;
 use App\Models\Traits\GetsDumped;
 use App\Services\Currency\ExchangeRateService;
@@ -79,8 +79,8 @@ class Account extends Model
         return $query;
     }
 
-    public function simpleFinAccount(): MorphOne
+    public function bankFeedAccount(): MorphOne
     {
-        return $this->morphOne(SimpleFinAccount::class, 'associated');
+        return $this->morphOne(BankFeedAccount::class, 'associated');
     }
 }

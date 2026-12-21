@@ -2,12 +2,13 @@
 
 namespace App\Filament\Resources\SpendResource\RelationManagers;
 
-use App\Models\SimpleFin\SimpleFinTransaction;
+use App\Models\Banking\BankTransaction;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables;
-use Filament\Tables\Table;
-use Filament\Actions\Action;
 use Filament\Tables\Columns\Summarizers\Sum;
+use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 class TransactionsRelationManager extends RelationManager
@@ -41,11 +42,11 @@ class TransactionsRelationManager extends RelationManager
                     ->label('Attach Transactions')
                     ->icon('heroicon-o-link')
                     ->form([
-                        \Filament\Forms\Components\Select::make('transactions')
+                        Select::make('transactions')
                             ->multiple()
                             ->searchable()
                             ->getSearchResultsUsing(function (string $query) {
-                                return SimpleFinTransaction::query()
+                                return BankTransaction::query()
                                     ->whereNull('spend_id')
                                     ->where(function ($q) use ($query) {
                                         $q->where('payee', 'like', "%{$query}%")
@@ -53,8 +54,9 @@ class TransactionsRelationManager extends RelationManager
                                     })
                                     ->limit(50)
                                     ->get()
-                                    ->mapWithKeys(function (SimpleFinTransaction $txn) {
-                                        $label = $txn->posted?->format('Y-m-d') . ' • ' . number_format((float)$txn->amount, 2) . ' • ' . ($txn->payee ?? '-') . ' • ' . mb_strimwidth($txn->description, 0, 50, '…');
+                                    ->mapWithKeys(function (BankTransaction $txn) {
+                                        $label = $txn->posted?->format('Y-m-d').' • '.number_format((float) $txn->amount, 2).' • '.($txn->payee ?? '-').' • '.mb_strimwidth($txn->description, 0, 50, '…');
+
                                         return [$txn->id => $label];
                                     })
                                     ->toArray();
@@ -62,10 +64,11 @@ class TransactionsRelationManager extends RelationManager
                             ->getOptionLabelsUsing(function (array $values) {
                                 return collect($values)
                                     ->mapWithKeys(function ($value) {
-                                        $txn = SimpleFinTransaction::find($value);
+                                        $txn = BankTransaction::find($value);
                                         $label = $txn
-                                            ? ($txn->posted?->format('Y-m-d') . ' • ' . number_format((float)$txn->amount, 2) . ' • ' . ($txn->payee ?? '-') . ' • ' . mb_strimwidth($txn->description, 0, 50, '…'))
+                                            ? ($txn->posted?->format('Y-m-d').' • '.number_format((float) $txn->amount, 2).' • '.($txn->payee ?? '-').' • '.mb_strimwidth($txn->description, 0, 50, '…'))
                                             : $value;
+
                                         return [$value => $label];
                                     })
                                     ->toArray();
@@ -76,7 +79,7 @@ class TransactionsRelationManager extends RelationManager
                         $owner = $this->getOwnerRecord();
                         $ids = $data['transactions'] ?? [];
                         if (! empty($ids)) {
-                            SimpleFinTransaction::whereIn('id', $ids)->get()->each(function (SimpleFinTransaction $txn) use ($owner) {
+                            BankTransaction::whereIn('id', $ids)->get()->each(function (BankTransaction $txn) use ($owner) {
                                 $txn->spend()->associate($owner);
                                 $txn->save();
                             });

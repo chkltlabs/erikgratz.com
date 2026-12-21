@@ -32,6 +32,10 @@ class Kernel extends ConsoleKernel
         $schedule->command('telescope:prune')->daily();
         $schedule->command('horizon:snapshot')->everyFiveMinutes();
         $schedule->job(HourlyUpkeep::class)->hourly();
+        $schedule->command('banking:sync')->everySixHours()->withoutOverlapping(60);
+        if (filled(config('plaid.webhook_url'))) {
+            $schedule->command('banking:sync --pending')->everyMinute()->withoutOverlapping(10);
+        }
         $schedule->job(DailyUpkeep::class)->dailyAt('20:00');
         $schedule->job(IngestTravelPromos::class)->dailyAt('06:30');
         $schedule->command('fx:refresh')->dailyAt('17:30');

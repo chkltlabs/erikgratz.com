@@ -113,9 +113,10 @@ return [
     ],
 
     'ignore_paths' => [
-//        'livewire*',
+        //        'livewire*',
         'nova-api*',
         'pulse*',
+        'webhooks/plaid',
     ],
 
     'ignore_commands' => [

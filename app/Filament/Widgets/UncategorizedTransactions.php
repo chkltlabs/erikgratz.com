@@ -4,8 +4,8 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Concerns\LoadsOnPageLoad;
 use App\Filament\Forms\Fields\SpendAssociationField;
-use App\Models\SimpleFin\SimpleFinTransaction;
-use App\Models\SimpleFinRule;
+use App\Models\Banking\BankTransaction;
+use App\Models\TransactionRule;
 use Filament\Actions\Action;
 use Filament\Forms;
 use Filament\Notifications\Notification;
@@ -33,7 +33,7 @@ class UncategorizedTransactions extends BaseWidget
     {
         return $table
             ->query(
-                SimpleFinTransaction::query()
+                BankTransaction::query()->postedActivity()
                     ->whereNull('spend_id')
                     ->orderByDesc('posted')
             )
@@ -48,7 +48,7 @@ class UncategorizedTransactions extends BaseWidget
                     ]),
                     Tables\Columns\TextColumn::make('amount')
                         ->money('USD')
-                        ->description(fn (SimpleFinTransaction $record): ?string => $record->posted?->format('M j, Y')),
+                        ->description(fn (BankTransaction $record): ?string => $record->posted?->format('M j, Y')),
                 ])->from('md'),
             ])
             ->recordActions([
@@ -68,10 +68,10 @@ class UncategorizedTransactions extends BaseWidget
                             ->required(fn (Get $get) => $get('create_rule'))
                             ->visible(fn (Get $get) => $get('create_rule')),
                     ])
-                    ->fillForm(fn (SimpleFinTransaction $record): array => [
+                    ->fillForm(fn (BankTransaction $record): array => [
                         'rule_pattern' => $record->payee ?: $record->description,
                     ])
-                    ->action(function (SimpleFinTransaction $record, array $data) {
+                    ->action(function (BankTransaction $record, array $data) {
                         $record->update([
                             'spend_type' => $data['spend_type'],
                             'spend_id' => $data['spend_id'],
@@ -79,7 +79,7 @@ class UncategorizedTransactions extends BaseWidget
                         ]);
 
                         if ($data['create_rule'] ?? false) {
-                            SimpleFinRule::create([
+                            TransactionRule::create([
                                 'pattern' => $data['rule_pattern'],
                                 'spend_type' => $data['spend_type'],
                                 'spend_id' => $data['spend_id'],

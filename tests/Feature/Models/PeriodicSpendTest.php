@@ -3,8 +3,9 @@
 namespace Tests\Feature\Models;
 
 use App\Enums\Period;
-use App\Models\PeriodicSpend;
+use App\Models\Banking\BankTransaction;
 use App\Models\Payment;
+use App\Models\PeriodicSpend;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
@@ -81,7 +82,7 @@ class PeriodicSpendTest extends TestCase
         $daily = $ps->getDailyChartData();
         // February has 29 days in 2024 -> 300/29 per day on 2024-02-01
         $this->assertArrayHasKey('2024-02-01', $daily);
-        $this->assertEqualsWithDelta(round(300/29, 2), $daily['2024-02-01']['y'], 0.001);
+        $this->assertEqualsWithDelta(round(300 / 29, 2), $daily['2024-02-01']['y'], 0.001);
 
         $all = PeriodicSpend::getDailyChartDataForAll();
         $this->assertNotEmpty($all);
@@ -109,7 +110,7 @@ class PeriodicSpendTest extends TestCase
         ];
 
         $merged = PeriodicSpend::combineDailyCharts($left, $right);
-        $this->assertEquals(['2024-01-01','2024-01-02','2024-01-03'], array_keys($merged));
+        $this->assertEquals(['2024-01-01', '2024-01-02', '2024-01-03'], array_keys($merged));
         $this->assertEquals(6.0, $merged['2024-01-03']['y']);
     }
 
@@ -131,7 +132,7 @@ class PeriodicSpendTest extends TestCase
         ]);
 
         // Transaction 1: Confirmed -200
-        \App\Models\SimpleFin\SimpleFinTransaction::factory()->create([
+        BankTransaction::factory()->create([
             'spend_type' => 'periodic_spend',
             'spend_id' => $ps->id,
             'amount' => -200.00,

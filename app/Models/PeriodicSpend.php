@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\Period;
+use App\Models\Banking\BankTransaction;
 use App\Models\Traits\GetsDumped;
 use App\Models\Traits\HasPayments;
 use Carbon\Carbon;
@@ -215,17 +216,17 @@ class PeriodicSpend extends Model
 
     public function transactions(): MorphMany
     {
-        return $this->morphMany(\App\Models\SimpleFin\SimpleFinTransaction::class, 'spend');
+        return $this->morphMany(BankTransaction::class, 'spend');
     }
 
     public function rules(): MorphMany
     {
-        return $this->morphMany(\App\Models\SimpleFinRule::class, 'spend');
+        return $this->morphMany(TransactionRule::class, 'spend');
     }
 
     public function confirmedTransactions(): MorphMany
     {
-        return $this->transactions()->where('is_confirmed', true);
+        return $this->transactions()->postedActivity()->where('is_confirmed', true);
     }
 
     public function actualSpend(): Attribute
@@ -233,6 +234,7 @@ class PeriodicSpend extends Model
         return Attribute::make(
             get: function () {
                 $sum = $this->confirmedTransactions()->sum('amount');
+
                 return $this->is_income ? $sum : abs($sum);
             }
         );
@@ -249,8 +251,8 @@ class PeriodicSpend extends Model
     {
         return Attribute::make(
             get: fn () => $this->name
-                . ($this->start_date ? (' • ' . $this->start_date->format('M jS')) : '')
-                . ($this->end_date ? (' - ' . $this->end_date->format('M jS')) : ''),
+                .($this->start_date ? (' • '.$this->start_date->format('M jS')) : '')
+                .($this->end_date ? (' - '.$this->end_date->format('M jS')) : ''),
         );
     }
 }

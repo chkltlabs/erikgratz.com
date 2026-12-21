@@ -5,9 +5,9 @@ namespace Tests\Feature\Filament;
 use App\Filament\Resources\AccountResource;
 use App\Filament\Resources\CardResource;
 use App\Models\Account;
+use App\Models\Banking\BankFeedAccount;
+use App\Models\Banking\BankInstitution;
 use App\Models\Card;
-use App\Models\SimpleFin\SimpleFinAccount;
-use App\Models\SimpleFin\SimpleFinOrganization;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -60,16 +60,16 @@ class CardsAndAccountsTest extends TestCase
         $this->assertDatabaseMissing($existing->getTable(), $existing->toArray());
     }
 
-    public function test_card_can_associate_simple_fin_account()
+    public function test_card_can_associate_bank_feed_account()
     {
         $user = auth()->user();
         $card = Card::factory()->create(['user_id' => $user->id]);
-        $org = SimpleFinOrganization::create(['id' => 'org-1', 'name' => 'Org']);
-        $sfinAccount = SimpleFinAccount::create([
-            'id' => 'sfin-1',
+        $org = BankInstitution::create(['id' => 'org-1', 'name' => 'Org']);
+        $feedAccount = BankFeedAccount::create([
+            'id' => 'feed-1',
             'user_id' => $user->id,
-            'simple_fin_organization_id' => $org->id,
-            'name' => 'SFIN Account',
+            'bank_institution_id' => $org->id,
+            'name' => 'Bank feed account',
             'currency' => 'USD',
             'balance' => 100,
             'available_balance' => 100,
@@ -77,12 +77,12 @@ class CardsAndAccountsTest extends TestCase
         ]);
 
         Livewire::test(CardResource\Pages\EditCard::class, ['record' => $card->getKey()])
-            ->fillForm(['simple_fin_account_id' => $sfinAccount->id])
+            ->fillForm(['bank_feed_account_id' => $feedAccount->id])
             ->call('save')
             ->assertHasNoFormErrors();
 
-        $this->assertDatabaseHas('simple_fin_accounts', [
-            'id' => $sfinAccount->id,
+        $this->assertDatabaseHas('bank_feed_accounts', [
+            'id' => $feedAccount->id,
             'associated_id' => $card->id,
             'associated_type' => 'card',
         ]);
@@ -121,16 +121,16 @@ class CardsAndAccountsTest extends TestCase
         $this->assertModelMissing($existing);
     }
 
-    public function test_acct_can_associate_simple_fin_account()
+    public function test_acct_can_associate_bank_feed_account()
     {
         $user = auth()->user();
         $account = Account::factory()->create(['user_id' => $user->id]);
-        $org = SimpleFinOrganization::create(['id' => 'org-2', 'name' => 'Org']);
-        $sfinAccount = SimpleFinAccount::create([
-            'id' => 'sfin-2',
+        $org = BankInstitution::create(['id' => 'org-2', 'name' => 'Org']);
+        $feedAccount = BankFeedAccount::create([
+            'id' => 'feed-2',
             'user_id' => $user->id,
-            'simple_fin_organization_id' => $org->id,
-            'name' => 'SFIN Account 2',
+            'bank_institution_id' => $org->id,
+            'name' => 'Bank feed account 2',
             'currency' => 'USD',
             'balance' => 200,
             'available_balance' => 200,
@@ -138,11 +138,11 @@ class CardsAndAccountsTest extends TestCase
         ]);
 
         Livewire::test(AccountResource\Pages\ManageAccounts::class)
-            ->callTableAction('edit', $account, ['simple_fin_account_id' => $sfinAccount->id])
+            ->callTableAction('edit', $account, ['bank_feed_account_id' => $feedAccount->id])
             ->assertHasNoTableActionErrors();
 
-        $this->assertDatabaseHas('simple_fin_accounts', [
-            'id' => $sfinAccount->id,
+        $this->assertDatabaseHas('bank_feed_accounts', [
+            'id' => $feedAccount->id,
             'associated_id' => $account->id,
             'associated_type' => 'account',
         ]);

@@ -3,8 +3,8 @@
 namespace App\Models;
 
 use App\Enums\CurrencyCode;
+use App\Models\Banking\BankFeedAccount;
 use App\Models\Collections\StateDumpCollection;
-use App\Models\SimpleFin\SimpleFinAccount;
 use App\Services\Currency\ExchangeRateService;
 use App\Services\Dashboard\DumpChartData;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -39,7 +39,7 @@ class StateDump extends Model
         Payment::class,
         Spend::class,
         PeriodicSpend::class,
-        SimpleFinAccount::class,
+        BankFeedAccount::class,
     ];
 
     public static function dump(): self

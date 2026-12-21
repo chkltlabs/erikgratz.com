@@ -4,7 +4,7 @@ namespace Tests\Feature\Filament\Resources\Spend\RelationManagers;
 
 use App\Filament\Resources\SpendResource\Pages\EditSpend;
 use App\Filament\Resources\SpendResource\RelationManagers\TransactionsRelationManager;
-use App\Models\SimpleFin\SimpleFinTransaction;
+use App\Models\Banking\BankTransaction;
 use App\Models\Spend;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Livewire\Livewire;
@@ -17,10 +17,10 @@ class TransactionsRelationManagerTest extends FilamentTestCase
     public function test_attach_transactions_header_action_associates_selected_transactions(): void
     {
         $spend = Spend::factory()->create();
-        $unattached = SimpleFinTransaction::factory()->count(3)->create();
+        $unattached = BankTransaction::factory()->count(3)->create();
 
         // Sanity: all should be unattached
-        $this->assertEquals(3, SimpleFinTransaction::whereNull('spend_id')->count());
+        $this->assertEquals(3, BankTransaction::whereNull('spend_id')->count());
 
         Livewire::test(TransactionsRelationManager::class, [
             'ownerRecord' => $spend,
@@ -29,7 +29,7 @@ class TransactionsRelationManagerTest extends FilamentTestCase
             'transactions' => $unattached->pluck('id')->take(2)->all(),
         ])->assertHasNoTableActionErrors();
 
-        $this->assertEquals(1, SimpleFinTransaction::whereNull('spend_id')->count());
+        $this->assertEquals(1, BankTransaction::whereNull('spend_id')->count());
         $this->assertEquals(2, $spend->transactions()->count());
     }
 }

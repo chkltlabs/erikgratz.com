@@ -24,13 +24,12 @@ class UserTest extends Resource
     public static string $editPage = EditUser::class;
 
     #[Test]
-    public function the_user_list_does_not_expose_the_bank_connection_url(): void
+    public function the_user_list_shows_panel_access_status(): void
     {
-        $user = User::factory()->create(['simple_fin_url' => 'https://example.test/secret-connection']);
-        $this->assertArrayNotHasKey('simple_fin_url', $user->toArray());
+        $user = User::factory()->create();
         Livewire::test(ListUsers::class)
-            ->assertCanSeeTableRecords([$user])->assertSee('Connected')
-            ->assertSee('No panel access')->assertDontSee('secret-connection');
+            ->assertCanSeeTableRecords([$user])
+            ->assertSee('No panel access');
     }
 
     public static array $unsetAttributesBeforeCompare = ['password', 'email_verified_at'];

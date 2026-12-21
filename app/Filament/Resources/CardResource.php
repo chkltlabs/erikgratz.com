@@ -12,8 +12,8 @@ use App\Filament\Resources\CardResource\RelationManagers\BenefitsRelationManager
 use App\Filament\Resources\CardResource\RelationManagers\BookingPerksRelationManager;
 use App\Filament\Resources\CardResource\RelationManagers\EarningRatesRelationManager;
 use App\Filament\Resources\CardResource\RelationManagers\PaymentsRelationManager;
+use App\Models\Banking\BankFeedAccount;
 use App\Models\Card;
-use App\Models\SimpleFin\SimpleFinAccount;
 use App\Models\User;
 use App\Services\TravelWallet\CardProductCatalog;
 use Filament\Actions\BulkActionGroup;
@@ -173,10 +173,10 @@ class CardResource extends Resource
                         Select::make('points_program')
                             ->options(PointsProgram::asSelectArray()),
                     ]),
-                Select::make('simple_fin_account_id')
-                    ->label('SimpleFIN Account')
+                Select::make('bank_feed_account_id')
+                    ->label('Historical bank account')
                     ->options(function (?Card $record = null) {
-                        $query = SimpleFinAccount::query();
+                        $query = BankFeedAccount::query()->whereNull('source');
                         if ($record && $record->user_id) {
                             $query->where('user_id', $record->user_id);
                         }
@@ -185,10 +185,11 @@ class CardResource extends Resource
                     })
                     ->searchable()
                     ->dehydrated(false)
-                    ->formatStateUsing(fn (?Card $record = null) => $record?->simpleFinAccount?->id)
+                    ->formatStateUsing(fn (?Card $record = null): ?string => $record?->bankFeedAccount()->whereNull('source')->value('id'))
+                    ->visible(fn (?Card $record = null): bool => $record && BankFeedAccount::whereNull('source')->where('user_id', $record->user_id)->exists())
                     ->afterStateUpdated(function ($state, Card $record) {
                         // Unset previous association
-                        SimpleFinAccount::where('associated_type', 'card')
+                        BankFeedAccount::whereNull('source')->where('associated_type', 'card')
                             ->where('associated_id', $record->id)
                             ->update([
                                 'associated_id' => null,
@@ -196,7 +197,7 @@ class CardResource extends Resource
                             ]);
 
                         if ($state) {
-                            SimpleFinAccount::where('id', $state)->update([
+                            BankFeedAccount::whereNull('source')->where('user_id', $record->user_id)->where('id', $state)->update([
                                 'associated_id' => $record->id,
                                 'associated_type' => 'card',
                             ]);

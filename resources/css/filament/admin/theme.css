@@ -160,3 +160,29 @@
     .eg-ledger :is(td,th) { font-size: clamp(.72rem, 3.2vw, .81rem); padding-inline: 5px }
     .eg-ledger th:first-child { white-space: normal }
 }
+
+.eg-banking .eg-empty { padding-block: 1.65rem }
+.eg-banking .eg-bank-block { border-top: 1px solid var(--edge); padding: var(--row) 20px; overflow-wrap: anywhere }
+.eg-banking .eg-bank-block strong { display: block; font-size: 1.8rem; letter-spacing: -.045em; font-weight: 600 }
+.eg-banking .eg-bank-line, .eg-banking .eg-bank-actions { display: flex; gap: .7rem; flex-wrap: wrap; align-items: center }
+.eg-banking .eg-bank-line { justify-content: space-between }
+.eg-banking .eg-bank-line + .eg-bank-line, .eg-banking .eg-bank-actions, .eg-banking .eg-icon + h2 { margin-top: .75rem }
+.eg-banking .eg-bank-line > :first-child { min-width: 0; flex: 1 }
+.eg-banking .eg-bank-form, .eg-banking .eg-feed { display: grid; min-width: 0; gap: .7rem; align-items: center }
+.eg-banking .eg-feed { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr) auto }
+.eg-banking label { display: flex; align-items: center; gap: .5rem; font-size: .84rem; font-weight: 530 }
+.eg-banking .eg-feed label { margin-top: .45rem }
+.eg-banking .eg-file-drop {
+    position: relative; flex-direction: column; padding: 1.2rem .7rem; border-radius: .8rem;
+    color: var(--violet); background: var(--violet-soft); border: 1px dashed currentColor; cursor: pointer;
+}
+.eg-banking .eg-file-drop:focus-within { outline: 2px solid currentColor; outline-offset: 3px }
+.eg-banking .eg-file-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer }
+.eg-banking .eg-file-drop small { margin: 0 }
+.eg-banking [role=alert] { color: var(--down) }
+@media (max-width: 840px) {
+    .eg-banking .eg-feed { grid-template-columns: minmax(0, 1fr) auto }
+}
+@media (max-width: 520px) {
+    .eg-banking .eg-feed { grid-template-columns: minmax(0, 1fr) }
+}

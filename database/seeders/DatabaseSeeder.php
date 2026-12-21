@@ -22,7 +22,6 @@ class DatabaseSeeder extends Seeder
         $this->call(ActivitySpendSeeder::class);
         $this->call(LocalCardsSeeder::class);
         $this->call(TravelWalletCatalogSeeder::class);
-        $this->call(SimpleFinDataSeeder::class);
         // $this->call(FriendSeeder::class);
         // $this->call(FriendPlaceRecommendationSeeder::class);
     }
