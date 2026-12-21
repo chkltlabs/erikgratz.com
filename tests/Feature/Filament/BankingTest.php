@@ -177,6 +177,7 @@ class BankingTest extends TestCase
             ->call('startLink')->assertRedirect('https://secure.plaid.com/hl/123');
         Http::assertSent(fn (Request $request): bool => $request['products'] === ['transactions']
             && $request['user']['client_user_id'] === (string) $user->id
+            && ($request['enable_multi_item_link'] ?? null) === false
             && str_ends_with($request['hosted_link']['completion_redirect_uri'], '/admin/banking'));
         $this->actingAs(User::factory()->admin()->create());
         Livewire::test(Banking::class)->call('finishLink')->assertHasErrors('banking');
@@ -197,6 +198,9 @@ class BankingTest extends TestCase
             ->call('disconnect', $connection->id)->assertHasNoErrors();
         $this->assertNull($connection->fresh()->access_token);
         $this->assertSame('disconnected', $connection->fresh()->status);
-        Http::assertSent(fn (Request $request): bool => $request->url() === $base.'link/token/create' && ($request['access_token'] ?? null) === 'very-private');
+        Http::assertSent(fn (Request $request): bool => $request->url() === $base.'link/token/create'
+            && ($request['access_token'] ?? null) === 'very-private'
+            && ! array_key_exists('products', $request->data())
+            && ! array_key_exists('enable_multi_item_link', $request->data()));
     }
 }

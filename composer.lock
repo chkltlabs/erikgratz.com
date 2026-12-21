@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "869dca8fae63b85637f1a2f66a343160",
+    "content-hash": "572da48db4325e8b5c5040ed7fcd1fcc",
     "packages": [
         {
             "name": "anourvalar/eloquent-serialize",
@@ -762,16 +762,16 @@
         },
         {
             "name": "chkltlabs/plaid-sdk-php",
-            "version": "2.0.0",
+            "version": "2.1.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/chkltlabs/plaid-sdk-php.git",
-                "reference": "d16e1f1bba27c9f49a526688dffca94aa2538515"
+                "reference": "448c53c644ff47a03c9a845187bb3474bc27ec2b"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/chkltlabs/plaid-sdk-php/zipball/d16e1f1bba27c9f49a526688dffca94aa2538515",
-                "reference": "d16e1f1bba27c9f49a526688dffca94aa2538515",
+                "url": "https://api.github.com/repos/chkltlabs/plaid-sdk-php/zipball/448c53c644ff47a03c9a845187bb3474bc27ec2b",
+                "reference": "448c53c644ff47a03c9a845187bb3474bc27ec2b",
                 "shasum": ""
             },
             "require": {
@@ -815,8 +815,8 @@
                 "issues": "https://github.com/chkltlabs/plaid-sdk-php/issues",
                 "source": "https://github.com/chkltlabs/plaid-sdk-php"
             },
-            "time": "2026-06-11T20:52:59+00:00",
-            "published-time": "2026-06-11T20:57:19+00:00"
+            "time": "2026-12-21T16:07:55+00:00",
+            "published-time": "2026-12-21T16:12:07+00:00"
         },
         {
             "name": "composer/class-map-generator",

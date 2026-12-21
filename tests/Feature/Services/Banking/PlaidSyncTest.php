@@ -111,7 +111,7 @@ class PlaidSyncTest extends TestCase
         $connection = $this->connection(['cursor' => 'original']);
         Http::fake([self::API.'transactions/sync' => Http::sequence()
             ->push($this->page('next', [$this->transaction('pending', 9)], more: true))
-            ->push(['error_message' => 'private account details'], 503)]);
+            ->push(['display_message' => 'private account details', 'request_id' => 'req_123'], 503)]);
 
         $this->artisan('banking:sync')->assertFailed()->doesntExpectOutputToContain('private account details');
 
@@ -283,7 +283,12 @@ class PlaidSyncTest extends TestCase
         $connection = $this->connection(['access_token' => 'saved-token']);
         $client = app(PlaidClient::class);
 
-        Http::fake([self::API.'item/remove' => Http::sequence()->pushFailedConnection()->push('null')]);
+        $invalidBodies = ['null', '{}', '[{"request_id":"unexpected"}]'];
+        $responses = Http::sequence()->pushFailedConnection();
+        foreach ($invalidBodies as $body) {
+            $responses->push($body);
+        }
+        Http::fake([self::API.'item/remove' => $responses]);
         try {
             $client->disconnect($connection);
             $this->fail('Expected a transport failure.');
@@ -291,11 +296,13 @@ class PlaidSyncTest extends TestCase
             $this->assertSame('Plaid is unavailable. Try again later.', $error->getMessage());
         }
 
-        try {
-            $client->disconnect($connection);
-            $this->fail('Expected an invalid response.');
-        } catch (DomainException $error) {
-            $this->assertSame('Plaid returned an invalid response.', $error->getMessage());
+        foreach ($invalidBodies as $body) {
+            try {
+                $client->disconnect($connection);
+                $this->fail('Expected an invalid response for '.$body);
+            } catch (DomainException $error) {
+                $this->assertSame('Plaid returned an invalid response.', $error->getMessage());
+            }
         }
 
         $this->assertSame('revoking', $connection->fresh()->status);

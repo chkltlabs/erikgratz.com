@@ -48,6 +48,7 @@ final class PlaidApi
             access_token: $accessToken,
             hosted_link: ['completion_redirect_uri' => $returnUrl, 'url_lifetime_seconds' => 900],
             transactions: $newConnection ? ['days_requested' => 90] : null,
+            enable_multi_item_link: $newConnection ? false : null,
         ));
     }
 
@@ -90,7 +91,7 @@ final class PlaidApi
 
             return json_decode(json_encode($response, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
         } catch (PlaidRequestException $error) {
-            $code = $error->getResponse()->error_code ?? null;
+            $code = $error->getLogContext()['error_code'] ?? null;
             throw new DomainException(match ($code) {
                 'ITEM_LOGIN_REQUIRED' => 'Reauthorize this bank before syncing again.',
                 'PRODUCT_NOT_READY' => 'Transactions are still being prepared. Sync again shortly.',
@@ -109,7 +110,12 @@ final class PlaidApi
             return $this->sdk;
         }
 
-        $sdk = new Plaid(config('services.plaid.client_id'), config('services.plaid.secret'), $this->environment());
+        $sdk = new Plaid(
+            config('services.plaid.client_id'),
+            config('services.plaid.secret'),
+            $this->environment(),
+            strictResponses: true,
+        );
         $factory = new HttpFactory;
         $sdk->setRequestFactory($factory);
         $sdk->setStreamFactory($factory);
