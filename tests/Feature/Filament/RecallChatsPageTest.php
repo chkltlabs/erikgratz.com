@@ -36,7 +36,7 @@ class RecallChatsPageTest extends TestCase
         $payload = json_encode([
             'title' => 'Secret project chat',
             'contents' => [
-                ['role' => 'user', 'parts' => [['text' => 'cobalt archive']]],
+                ['role' => 'user', 'parts' => [['text' => '**cobalt archive** <span id="imported-anchor">note</span>']]],
                 ['role' => 'model', 'parts' => [['text' => 'The neon octopus guards the cobalt archive']]],
             ],
         ], JSON_THROW_ON_ERROR);
@@ -46,7 +46,14 @@ class RecallChatsPageTest extends TestCase
         $this->assertTrue($conversation->fresh()->status->is(AiImportStatus::Ready));
 
         $this->get(AiImportedConversationResource::getUrl('view', ['record' => $conversation]))
-            ->assertOk()->assertSee('id="message-1"', false);
+            ->assertOk()
+            ->assertSeeInOrder([
+                'id="message-1"',
+                '<strong>cobalt archive</strong>',
+                'id="message-2"',
+                'The neon octopus guards the cobalt archive',
+            ], false)
+            ->assertDontSee('id="imported-anchor"', false);
 
         Livewire::test(RecallChats::class)
             ->fillForm(['question' => 'What guards the cobalt archive?'])

@@ -10,6 +10,7 @@ use App\Filament\Resources\AiImportedConversationResource\Pages\ListAiImportedCo
 use App\Filament\Resources\AiImportedConversationResource\Pages\ViewAiImportedConversation;
 use App\Jobs\ProcessImportedConversation;
 use App\Models\AiImportedConversation;
+use App\Models\AiImportedMessage;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -17,6 +18,7 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
@@ -84,16 +86,16 @@ class AiImportedConversationResource extends Resource
                     ]),
                 Section::make('Transcript')
                     ->schema([
-                        TextEntry::make('transcript')
-                            ->label('')
-                            ->state(function (AiImportedConversation $record): string {
-                                return $record->messages
-                                    ->map(function ($message): string {
-                                        return '<span id="message-'.(int) $message->sequence.'"></span>'."\n\n".'**'.strtoupper($message->role->value)."**\n\n".$message->content;
-                                    })
-                                    ->implode("\n\n---\n\n");
-                            })
-                            ->markdown()
+                        RepeatableEntry::make('messages')
+                            ->hiddenLabel()
+                            ->schema([
+                                TextEntry::make('content')
+                                    ->label(fn (AiImportedMessage $record): string => strtoupper($record->role->value))
+                                    ->markdown()
+                                    ->extraEntryWrapperAttributes(fn (AiImportedMessage $record): array => [
+                                        'id' => 'message-'.$record->sequence,
+                                    ]),
+                            ])
                             ->columnSpanFull(),
                     ]),
             ]);
