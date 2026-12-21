@@ -20,7 +20,7 @@
     "src": "node_modules/leaflet/dist/images/marker-shadow.png"
   },
   "public/css/filament/filament/app.css": {
-    "file": "assets/app-aLBLzQhR.css",
+    "file": "assets/app-BEXG4r_M.css",
     "src": "public/css/filament/filament/app.css",
     "isEntry": true
   },
@@ -40,7 +40,7 @@
     "isEntry": true
   },
   "resources/css/filament/admin/theme.css": {
-    "file": "assets/theme-BdR-JD3H.css",
+    "file": "assets/theme-48-iAAeM.css",
     "src": "resources/css/filament/admin/theme.css",
     "isEntry": true
   },
