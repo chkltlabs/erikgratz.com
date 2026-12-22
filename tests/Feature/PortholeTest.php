@@ -3,11 +3,14 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use DOMDocument;
+use DOMXPath;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Bootstrap\BootProviders;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Client;
 use Laravel\Passport\Passport;
 use PHPUnit\Framework\Attributes\Test;
@@ -70,14 +73,13 @@ class PortholeTest extends TestCase
     #[Test]
     public function the_site_owner_can_consent_and_use_read_only_tools_with_a_passport_token(): void
     {
-        $this->withoutVite();
         $owner = User::where('email', 'erik@erikgratz.com')->sole();
         $otherAdmin = User::factory()->admin()->create();
         $this->assertTrue(Gate::forUser($owner)->allows('viewLogs'));
         $this->assertFalse(Gate::forUser($otherAdmin)->allows('viewLogs'));
 
         $redirect = 'http://127.0.0.1:49160/callback';
-        $clientId = $this->postJson('/oauth/register', ['redirect_uris' => [$redirect]])
+        $clientId = $this->postJson('/oauth/register', ['client_name' => 'Agent app', 'redirect_uris' => [$redirect]])
             ->assertCreated()->json('client_id');
         $verifier = Str::random(64);
         $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
@@ -88,11 +90,21 @@ class PortholeTest extends TestCase
         $this->get($authorization)->assertRedirect(route('filament.admin.auth.login'));
         $this->actingAs($otherAdmin, 'web')->get($authorization)->assertForbidden();
         $this->post('/oauth/authorize')->assertForbidden();
-        $this->actingAs($owner, 'web')->get($authorization)->assertOk()->assertSessionHas('authToken');
+        $consent = $this->actingAs($owner, 'web')->get($authorization)
+            ->assertOk()
+            ->assertViewIs('auth.authorize')
+            ->assertSee('Authorize Agent app')
+            ->assertSee('Read site diagnostics through Porthole')
+            ->assertSee($redirect);
 
-        $approval = $this->post('/oauth/authorize', [
-            'client_id' => $clientId, 'auth_token' => session('authToken'), 'state' => 'test-state',
-        ])->assertRedirect();
+        $denial = $this->submitConsent($consent, 'Deny access')->assertRedirect();
+        $this->assertStringStartsWith($redirect.'?', $denial->headers->get('Location'));
+        parse_str(parse_url($denial->headers->get('Location'), PHP_URL_QUERY), $deniedCallback);
+        $this->assertSame('access_denied', $deniedCallback['error']);
+        $this->assertSame('test-state', $deniedCallback['state']);
+        $this->assertArrayNotHasKey('code', $deniedCallback);
+
+        $approval = $this->submitConsent($this->get($authorization)->assertOk(), 'Authorize access')->assertRedirect();
         $this->assertStringStartsWith($redirect.'?', $approval->headers->get('Location'));
         parse_str(parse_url($approval->headers->get('Location'), PHP_URL_QUERY), $callback);
         $this->assertSame('test-state', $callback['state']);
@@ -126,5 +138,23 @@ class PortholeTest extends TestCase
 
         Passport::actingAs($otherAdmin, ['mcp:use'], 'api');
         $this->postJson('/mcp/porthole', $message)->assertForbidden();
+    }
+
+    private function submitConsent(TestResponse $page, string $label): TestResponse
+    {
+        $document = new DOMDocument;
+        $document->loadHTML($page->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new DOMXPath($document);
+        $forms = $xpath->query(sprintf('//form[button[normalize-space(.)="%s"]]', $label));
+        $this->assertCount(1, $forms);
+        $form = $forms->item(0);
+        $this->assertSame('post', $form->getAttribute('method'));
+
+        $fields = [];
+        foreach ($xpath->query('input[@type="hidden"]', $form) as $input) {
+            $fields[$input->getAttribute('name')] = $input->getAttribute('value');
+        }
+
+        return $this->post($form->getAttribute('action'), $fields);
     }
 }
