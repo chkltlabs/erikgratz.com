@@ -20,6 +20,7 @@ use ChkltLabs\LaravelPlaid\Events\SyncStarting;
 use ChkltLabs\LaravelPlaid\LaravelTransport;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
 use Pgvector\Laravel\Schema as PgvectorSchema;
@@ -57,6 +58,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot()
     {
+        $viewProductionDiagnostics = static fn (User $user): bool => $user->is_admin === true
+            && $user->email === 'erik@erikgratz.com';
+        Gate::define('viewPorthole', $viewProductionDiagnostics);
+        Gate::define('viewLogs', $viewProductionDiagnostics);
+
         Event::listen(SyncStarting::class, [PlaidSync::class, 'authorize']);
         Event::listen(ApplyingSync::class, [PlaidSync::class, 'handle']);
         Event::listen(AccessEnded::class, [PlaidSync::class, 'stop']);
