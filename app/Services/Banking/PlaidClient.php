@@ -5,8 +5,10 @@ namespace App\Services\Banking;
 use App\Models\BankConnection;
 use App\Models\User;
 use ChkltLabs\LaravelPlaid\Connections;
+use ChkltLabs\LaravelPlaid\Models\Connection;
 use ChkltLabs\LaravelPlaid\PlaidApi;
 use DomainException;
+use Throwable;
 
 final class PlaidClient
 {
@@ -55,14 +57,19 @@ final class PlaidClient
         return $hosted['url'];
     }
 
-    public function finish(User $user): BankConnection
+    public function finish(User $user, bool $retryWhilePending = false): BankConnection
     {
         $state = session('banking.link');
         if (! $user->is_admin || ! $this->configured() || ! is_string($state)) {
             throw new DomainException('Start a new Plaid Link session.');
         }
 
-        $connection = $this->connections->finishHostedLink($user, $state);
+        $connection = retry(
+            $retryWhilePending ? [500, 1000] : 1,
+            fn (): Connection => $this->connections->finishHostedLink($user, $state),
+            when: fn (Throwable $error): bool => $error instanceof DomainException
+                && $error->getMessage() === 'Waiting for Plaid. Finish the bank sign-in first, then try again.',
+        );
         session()->forget('banking.link');
 
         return BankConnection::forUser($user)->findOrFail($connection->id);

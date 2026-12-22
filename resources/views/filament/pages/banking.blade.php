@@ -25,12 +25,15 @@
                     <span class="eg-badge">{{ $configured ? ($environment === 'production' ? 'Read only' : 'Sandbox') : 'Off' }}</span>
                 </header>
                 @if(session()->has('banking.link'))
-                    <div class="eg-bank-block">
-                        <b>Back from Plaid?</b>
-                        <p>Finish to fetch the accounts you authorized. Cancel if you did not approve the connection.</p>
-                        <div class="eg-bank-actions">
-                            <x-filament::button wire:click="finishLink">Finish connection</x-filament::button>
-                            <x-filament::button color="gray" wire:click="cancelLink">Cancel</x-filament::button>
+                    <div class="eg-bank-block" @if(request()->boolean('plaid_return')) wire:init="finishLink(true)" @endif>
+                        <b wire:loading wire:target="finishLink" role="status">Finishing connection…</b>
+                        <div wire:loading.remove wire:target="finishLink">
+                            <b>Back from Plaid?</b>
+                            <p>Finish to fetch the accounts you authorized. Cancel if you did not approve the connection.</p>
+                            <div class="eg-bank-actions">
+                                <x-filament::button wire:click="finishLink">{{ $errors->has('banking') ? 'Retry' : 'Finish connection' }}</x-filament::button>
+                                <x-filament::button color="gray" wire:click="cancelLink">Cancel</x-filament::button>
+                            </div>
                         </div>
                     </div>
                 @elseif($configured)
