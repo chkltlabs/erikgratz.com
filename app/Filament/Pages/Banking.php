@@ -131,15 +131,15 @@ class Banking extends Page
     public function startLink(PlaidClient $client, ?int $connectionId = null): void
     {
         $this->attempt(function () use ($connectionId, $client): void {
-            $returnUrl = rtrim(config('app.url'), '/').static::getUrl(isAbsolute: false);
+            $returnUrl = rtrim(config('app.url'), '/').static::getUrl(['plaid_return' => 1], isAbsolute: false);
             $this->redirect($client->begin($this->owner(), $returnUrl, $connectionId));
         });
     }
 
-    public function finishLink(PlaidClient $client, PlaidSync $sync): void
+    public function finishLink(PlaidClient $client, PlaidSync $sync, bool $retryWhilePending = false): void
     {
-        $this->attempt(function () use ($client, $sync): void {
-            $connection = $client->finish($this->owner());
+        $this->attempt(function () use ($client, $sync, $retryWhilePending): void {
+            $connection = $client->finish($this->owner(), $retryWhilePending);
             $run = $sync->run($connection);
             $this->success($run?->status === 'waiting'
                 ? 'Connection verified. Plaid is preparing account history.'

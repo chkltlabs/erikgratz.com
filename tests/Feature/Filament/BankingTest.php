@@ -13,8 +13,10 @@ use App\Models\User;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class BankingTest extends TestCase
@@ -170,6 +172,8 @@ class BankingTest extends TestCase
         $user = User::factory()->admin()->create();
         $this->actingAs($user);
         config(['plaid' => ['environment' => 'sandbox', 'client_id' => 'demo', 'secret' => 'server-only'] + config('plaid')]);
+        config(['app.url' => 'https://erikgratz.com/']);
+        Sleep::fake();
         $base = 'https://sandbox.plaid.com/';
         $session = [
             'finished_at' => '2026-03-01', 'events' => [
@@ -202,13 +206,18 @@ class BankingTest extends TestCase
             && ! array_key_exists('client_id', $request->data()) && ! array_key_exists('secret', $request->data())
             && $request['user']['client_user_id'] === hash('sha256', 'user|'.$user->id)
             && ($request['enable_multi_item_link'] ?? null) === false
-            && str_ends_with($request['hosted_link']['completion_redirect_uri'], '/admin/banking'));
+            && $request['hosted_link']['completion_redirect_uri'] === 'https://erikgratz.com/admin/banking?plaid_return=1');
         $this->actingAs(User::factory()->admin()->create());
-        Livewire::test(Banking::class)->call('finishLink')->assertHasErrors('banking');
+        Livewire::test(Banking::class)->call('finishLink', true)->assertHasErrors('banking');
         $this->actingAs($user);
         Livewire::test(Banking::class)->assertSee('Finish connection')
-            ->call('finishLink')->assertHasErrors('banking')
-            ->call('finishLink')->assertHasNoErrors()->assertSee('Test checking')->assertDontSee('very-private');
+            ->assertDontSeeHtml('wire:init="finishLink(true)"');
+        Livewire::withQueryParams(['plaid_return' => '1'])->test(Banking::class)
+            ->assertSeeHtml('wire:init="finishLink(true)"')
+            ->call('finishLink', true)->assertHasNoErrors()->assertSee('Test checking')->assertDontSee('very-private')
+            ->assertDontSeeHtml('wire:init="finishLink(true)"');
+        Sleep::assertSleptTimes(1);
+        $this->assertCount(1, Http::recorded(fn (Request $request): bool => $request->url() === $base.'item/public_token/exchange'));
         $connection = BankConnection::sole();
         $this->assertSame('synced', $connection->status);
         $this->assertNotSame('very-private', $connection->getRawOriginal('access_token'));
@@ -227,5 +236,31 @@ class BankingTest extends TestCase
             && ($request['access_token'] ?? null) === 'very-private'
             && ! array_key_exists('products', $request->data())
             && ! array_key_exists('enable_multi_item_link', $request->data()));
+    }
+
+    #[Test]
+    #[TestWith([['link_sessions' => []], 2, 'Waiting for Plaid'], 'unfinished')]
+    #[TestWith([['link_sessions' => [['finished_at' => '2026-03-01', 'exit' => []]]], 0, 'Plaid did not return a completed bank connection'], 'cancelled')]
+    public function an_unsuccessful_plaid_return_leaves_the_manual_retry_available(array $details, int $backoffs, string $message): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        config(['plaid' => ['environment' => 'sandbox', 'client_id' => 'demo', 'secret' => 'server-only'] + config('plaid')]);
+        Sleep::fake();
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://sandbox.plaid.com/link/token/create' => Http::response([
+                'link_token' => 'private-token', 'hosted_link_url' => 'https://secure.plaid.com/hl/123',
+                'request_id' => 'link', 'expiration' => now()->addMinutes(15)->toIso8601String(),
+            ]),
+            'https://sandbox.plaid.com/link/token/get' => fn () => Http::response($details),
+        ]);
+
+        Livewire::test(Banking::class)->call('startLink')->assertRedirect();
+        Livewire::withQueryParams(['plaid_return' => '1'])->test(Banking::class)
+            ->call('finishLink', true)->assertHasErrors('banking')->assertSee($message)->assertSee('Retry');
+
+        Sleep::assertSleptTimes($backoffs);
+        Http::assertSentCount(2 + $backoffs);
+        $this->assertDatabaseCount('plaid_connections', 0);
     }
 }
