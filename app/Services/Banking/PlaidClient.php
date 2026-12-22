@@ -12,7 +12,9 @@ use Throwable;
 
 final class PlaidClient
 {
-    public function __construct(private PlaidApi $api, private Connections $connections) {}
+    public const HOUSEHOLD_LINK_SESSION = 'banking.household_link';
+
+    public function __construct(private PlaidApi $api, private Connections $connections, private HouseholdBanking $household) {}
 
     public function environment(): string
     {
@@ -64,20 +66,50 @@ final class PlaidClient
             throw new DomainException('Start a new Plaid Link session.');
         }
 
+        return $this->complete($user, $state, 'banking.link', $retryWhilePending);
+    }
+
+    public function beginHousehold(User $manager, int $profileId, string $returnUrl, ?int $connectionId = null): string
+    {
+        $profile = $this->household->profile($manager, $profileId);
+        if (! $this->configured()) {
+            throw new DomainException('Check your Plaid settings.');
+        }
+
+        $hosted = $this->connections->beginHostedLink($profile, $returnUrl, $connectionId);
+        session()->put(self::HOUSEHOLD_LINK_SESSION, ['manager' => $manager->id, 'profile' => $profile->id, 'state' => $hosted['state']]);
+
+        return $hosted['url'];
+    }
+
+    public function finishHousehold(User $manager, bool $retryWhilePending = false): BankConnection
+    {
+        $pending = session(self::HOUSEHOLD_LINK_SESSION);
+        if (! $this->household->canManage($manager) || ! $this->configured() || ($pending['manager'] ?? null) !== $manager->id) {
+            throw new DomainException('Start a new Plaid Link session.');
+        }
+
+        $profile = $this->household->profile($manager, $pending['profile']);
+
+        return $this->complete($profile, $pending['state'], self::HOUSEHOLD_LINK_SESSION, $retryWhilePending);
+    }
+
+    private function complete(User $user, string $state, string $sessionKey, bool $retryWhilePending): BankConnection
+    {
         $connection = retry(
             $retryWhilePending ? [500, 1000] : 1,
             fn (): Connection => $this->connections->finishHostedLink($user, $state),
             when: fn (Throwable $error): bool => $error instanceof DomainException
                 && $error->getMessage() === 'Waiting for Plaid. Finish the bank sign-in first, then try again.',
         );
-        session()->forget('banking.link');
+        session()->forget($sessionKey);
 
         return BankConnection::forUser($user)->findOrFail($connection->id);
     }
 
     public function disconnect(BankConnection $connection): void
     {
-        $connection->ledgerFeeds()->update(['use_balance' => false, 'available_for_sync' => false]);
+        $connection->ledgerFeeds()->withoutGlobalScope('feedOwner')->update(['use_balance' => false, 'available_for_sync' => false]);
         $this->connections->disconnect($connection);
     }
 }
