@@ -1,6 +1,9 @@
 <?php
 
 use Chkltlabs\Porthole\Support\EnvBoolean;
+use Laravel\Mcp\Server\Middleware\ReorderJsonAccept;
+use Laravel\Mcp\Server\Registrar;
+use Laravel\Passport\Http\Middleware\CheckToken;
 
 $enabled = EnvBoolean::parse(env('PORTHOLE_ENABLED', false), false);
 
@@ -9,18 +12,21 @@ return [
 
     'auth' => [
         'http_required' => true,
-        'middleware' => [],
+        'middleware' => [
+            ReorderJsonAccept::class,
+            'auth:api',
+            CheckToken::using(Registrar::OAUTH_SCOPE),
+        ],
+        'guard' => 'api',
         'throttle' => '60,1',
     ],
 
     'oauth' => [
-        'enabled' => $enabled,
-        'allow_non_local' => $enabled,
-        'dynamic_registration' => false,
-        'prefix' => 'porthole/oauth',
-        'web_guard' => 'web',
-        'login' => 'filament.admin.auth.login',
-        'filament_panel' => 'admin',
+        'enabled' => false,
+        'redirect_schemes' => array_values(array_filter(array_map(
+            static fn (string $scheme): string => strtolower(trim($scheme)),
+            explode(',', (string) env('PORTHOLE_REDIRECT_SCHEMES', '')),
+        ))),
     ],
 
     'writes_enabled' => false,

@@ -2,6 +2,7 @@
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Laravel\Passport\Http\Middleware\CheckToken;
 
 /*
 |--------------------------------------------------------------------------
@@ -9,6 +10,6 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 
-Route::middleware('auth:api')->get('/user', function (Request $request) {
-    return $request->user();
+Route::middleware(['auth:api', CheckToken::using('profile:read')])->get('/user', function (Request $request): array {
+    return $request->user()->only(['id', 'name', 'email', 'email_verified_at', 'created_at', 'updated_at']);
 });

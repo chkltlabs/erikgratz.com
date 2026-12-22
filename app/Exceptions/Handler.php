@@ -3,6 +3,7 @@
 namespace App\Exceptions;
 
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -35,6 +36,9 @@ class Handler extends ExceptionHandler
      */
     public function register()
     {
+        $this->shouldRenderJsonWhen(static fn (Request $request): bool => $request->is('api/*', 'mcp/porthole')
+            || $request->expectsJson());
+
         $this->reportable(function (Throwable $e) {
             Log::error($e->getMessage(), [$e->getFile(), $e->getLine(), $e->getTraceAsString()]);
         });
