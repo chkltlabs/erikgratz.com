@@ -4,8 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Chkltlabs\Porthole\Oauth\Server;
+use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Foundation\Application;
-use Illuminate\Support\Env;
+use Illuminate\Foundation\Bootstrap\BootProviders;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
@@ -17,19 +18,19 @@ class PortholeTest extends TestCase
 {
     public function createApplication(): Application
     {
-        $environment = Env::getRepository();
-        $previous = $environment->get('PORTHOLE_ENABLED');
-        $environment->set('PORTHOLE_ENABLED', 'true');
+        $app = require dirname(__DIR__, 2).'/bootstrap/app.php';
 
-        try {
-            return parent::createApplication();
-        } finally {
-            if ($previous === null) {
-                $environment->clear('PORTHOLE_ENABLED');
-            } else {
-                $environment->set('PORTHOLE_ENABLED', $previous);
-            }
-        }
+        $app->beforeBootstrapping(BootProviders::class, function (Application $app): void {
+            $app['config']->set([
+                'porthole.enabled' => true,
+                'porthole.oauth.enabled' => true,
+                'porthole.oauth.allow_non_local' => true,
+            ]);
+        });
+
+        $app->make(Kernel::class)->bootstrap();
+
+        return $app;
     }
 
     #[Test]
