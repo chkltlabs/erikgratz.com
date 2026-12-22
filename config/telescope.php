@@ -116,6 +116,8 @@ return [
         //        'livewire*',
         'nova-api*',
         'pulse*',
+        'mcp/porthole',
+        'porthole/oauth/*',
         'webhooks/plaid',
     ],
 
