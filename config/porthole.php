@@ -14,10 +14,10 @@ return [
         'http_required' => true,
         'middleware' => [
             ReorderJsonAccept::class,
-            'auth:porthole',
+            'auth:api',
             CheckToken::using(Registrar::OAUTH_SCOPE),
         ],
-        'guard' => 'porthole',
+        'guard' => 'api',
         'throttle' => '60,1',
     ],
 

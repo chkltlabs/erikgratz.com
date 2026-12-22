@@ -18,7 +18,6 @@
         "laravel/horizon": "^5.44",
         "laravel/nightwatch": "^1.22",
         "laravel/passport": "^13.14",
-        "laravel/sanctum": "^4.0",
         "laravel/telescope": "^5.11",
         "laravel/tinker": "^2.5",
         "league/html-to-markdown": "^5.1",

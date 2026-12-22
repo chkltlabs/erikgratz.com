@@ -8,6 +8,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Bootstrap\BootProviders;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Laravel\Passport\Client;
 use Laravel\Passport\Passport;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -53,11 +54,13 @@ class PortholeTest extends TestCase
         $this->postJson('/porthole/oauth/register')->assertNotFound();
 
         $redirects = ['http://127.0.0.1:49160/callback', 'https://agent.example.test/oauth/callback'];
-        $this->postJson('/oauth/register', ['client_name' => 'Agent app', 'redirect_uris' => $redirects])
+        $clientId = $this->postJson('/oauth/register', ['client_name' => 'Agent app', 'redirect_uris' => $redirects])
             ->assertCreated()
             ->assertJsonPath('redirect_uris', $redirects)
             ->assertJsonPath('token_endpoint_auth_method', 'none')
-            ->assertJsonMissingPath('client_secret');
+            ->assertJsonMissingPath('client_secret')
+            ->json('client_id');
+        $this->assertSame(['mcp:use'], Client::findOrFail($clientId)->scopes);
 
         $this->postJson('/oauth/register', ['redirect_uris' => ['http://agent.example.test/callback']])
             ->assertBadRequest()
@@ -118,10 +121,10 @@ class PortholeTest extends TestCase
         $otherAdmin = User::factory()->admin()->create();
         $message = ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'];
 
-        Passport::actingAs($owner, [], 'porthole');
+        Passport::actingAs($owner, ['profile:read'], 'api');
         $this->postJson('/mcp/porthole', $message)->assertForbidden();
 
-        Passport::actingAs($otherAdmin, ['mcp:use'], 'porthole');
+        Passport::actingAs($otherAdmin, ['mcp:use'], 'api');
         $this->postJson('/mcp/porthole', $message)->assertForbidden();
     }
 }

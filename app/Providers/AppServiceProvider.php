@@ -64,15 +64,19 @@ class AppServiceProvider extends ServiceProvider
     {
         $viewProductionDiagnostics = static fn (User $user): bool => $user->is_admin === true
             && $user->email === 'erik@erikgratz.com';
+        Gate::define('authorizePassport', $viewProductionDiagnostics);
         Gate::define('viewPorthole', $viewProductionDiagnostics);
         Gate::define('viewLogs', $viewProductionDiagnostics);
 
+        Passport::tokensCan(['profile:read' => 'Read your account profile']);
+        Passport::setDefaultScope(config('porthole.enabled') ? Registrar::OAUTH_SCOPE : 'profile:read');
+        Passport::tokensExpireIn(now()->addHour());
+        Passport::refreshTokensExpireIn(now()->addDays(30));
+        Passport::personalAccessTokensExpireIn(now()->addDays(30));
+        Passport::authorizationView('mcp::authorize');
+
         if (config('porthole.enabled')) {
             Registrar::ensureMcpScope();
-            Passport::setDefaultScope(Registrar::OAUTH_SCOPE);
-            Passport::tokensExpireIn(now()->addHour());
-            Passport::refreshTokensExpireIn(now()->addDays(30));
-            Passport::authorizationView('mcp::authorize');
         }
 
         Event::listen(SyncStarting::class, [PlaidSync::class, 'authorize']);
