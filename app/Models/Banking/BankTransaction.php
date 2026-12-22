@@ -22,6 +22,26 @@ class BankTransaction extends Model
                 $query->whereHas('account');
             }
         });
+        static::updating(function (self $transaction): void {
+            if ($transaction->isDirty(['amount', 'is_pending', 'posted'])) {
+                $transaction->clearTransferPairs();
+            }
+        });
+        static::deleting(function (self $transaction): void {
+            $transaction->clearTransferPairs();
+        });
+    }
+
+    private function clearTransferPairs(): void
+    {
+        $columns = ['transfer_pair', 'household_transfer_pair'];
+        $current = static::withoutGlobalScope('feedOwner')->whereKey($this->getKey())->lockForUpdate()->first($columns);
+        foreach ($columns as $column) {
+            if ($pair = $current?->getAttribute($column)) {
+                static::withoutGlobalScope('feedOwner')->where($column, $pair)->update([$column => null]);
+                $this->setAttribute($column, null);
+            }
+        }
     }
 
     public function scopePostedActivity(Builder $query): Builder
@@ -54,6 +74,7 @@ class BankTransaction extends Model
         'transacted_at' => 'datetime',
         'is_pending' => 'boolean',
         'is_confirmed' => 'boolean',
+        'household_auto_match_excluded' => 'boolean',
     ];
 
     public function account(): BelongsTo

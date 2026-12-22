@@ -38,13 +38,10 @@ final class BankLedger
     /** Bank-provided values only. Keep existing category decisions on correction or replay. */
     public function record(Feed $feed, string $key, array $data): Transaction
     {
-        $transaction = Transaction::withTrashed()->firstOrNew(['id' => $key, 'bank_feed_account_id' => $feed->id]);
+        $transaction = Transaction::withoutGlobalScope('feedOwner')->withTrashed()
+            ->firstOrNew(['id' => $key, 'bank_feed_account_id' => $feed->id]);
         $transaction->fill($data);
         $transaction->removed_at = null;
-        if ($transaction->transfer_pair && $transaction->isDirty(['amount', 'is_pending', 'posted'])) {
-            Transaction::where('transfer_pair', $transaction->transfer_pair)->update(['transfer_pair' => null]);
-            $transaction->transfer_pair = null;
-        }
         if (! $transaction->exists && ! $transaction->is_pending) {
             $this->rules ??= TransactionRule::all();
             $text = Str::lower($transaction->payee.' '.$transaction->description);
@@ -95,9 +92,9 @@ final class BankLedger
 
         $target = $this->target($feed->user, $feed->associated_type.':'.$feed->associated_id);
         $target->balance = $feed->balance;
-        if ($target instanceof Card && $feed->source === 'plaid'
-            && $feed->transactions()->withTrashed()->where('is_pending', true)->exists()) {
-            $target->pending = -$feed->transactions()->where('is_pending', true)->sum('amount');
+        $pending = $feed->transactions()->withoutGlobalScope('feedOwner')->where('is_pending', true);
+        if ($target instanceof Card && $feed->source === 'plaid' && (clone $pending)->withTrashed()->exists()) {
+            $target->pending = -$pending->sum('amount');
         }
         $target->save();
     }
