@@ -68,16 +68,17 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('viewPorthole', $viewProductionDiagnostics);
         Gate::define('viewLogs', $viewProductionDiagnostics);
 
-        Passport::tokensCan(['profile:read' => 'Read your account profile']);
+        $scopes = ['profile:read' => 'Read your account profile'];
+        if (config('porthole.enabled')) {
+            $scopes[Registrar::OAUTH_SCOPE] = 'Read site diagnostics through Porthole';
+        }
+
+        Passport::tokensCan($scopes);
         Passport::setDefaultScope(config('porthole.enabled') ? Registrar::OAUTH_SCOPE : 'profile:read');
         Passport::tokensExpireIn(now()->addHour());
         Passport::refreshTokensExpireIn(now()->addDays(30));
         Passport::personalAccessTokensExpireIn(now()->addDays(30));
-        Passport::authorizationView('mcp::authorize');
-
-        if (config('porthole.enabled')) {
-            Registrar::ensureMcpScope();
-        }
+        Passport::authorizationView('auth.authorize');
 
         Event::listen(SyncStarting::class, [PlaidSync::class, 'authorize']);
         Event::listen(ApplyingSync::class, [PlaidSync::class, 'handle']);
