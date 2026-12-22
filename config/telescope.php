@@ -117,7 +117,7 @@ return [
         'nova-api*',
         'pulse*',
         'mcp/porthole',
-        'porthole/oauth/*',
+        'oauth/*',
         'webhooks/plaid',
     ],
 

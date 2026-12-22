@@ -23,6 +23,8 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Mcp\Server\Registrar;
+use Laravel\Passport\Passport;
 use Pgvector\Laravel\Schema as PgvectorSchema;
 
 class AppServiceProvider extends ServiceProvider
@@ -34,6 +36,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register()
     {
+        Passport::ignoreRoutes();
+
         $this->app->bind(ExchangeRateProvider::class, FrankfurterExchangeRateProvider::class);
         $this->app->singleton(EmbeddingSpec::class, fn () => EmbeddingSpec::fromConfig());
 
@@ -62,6 +66,14 @@ class AppServiceProvider extends ServiceProvider
             && $user->email === 'erik@erikgratz.com';
         Gate::define('viewPorthole', $viewProductionDiagnostics);
         Gate::define('viewLogs', $viewProductionDiagnostics);
+
+        if (config('porthole.enabled')) {
+            Registrar::ensureMcpScope();
+            Passport::setDefaultScope(Registrar::OAUTH_SCOPE);
+            Passport::tokensExpireIn(now()->addHour());
+            Passport::refreshTokensExpireIn(now()->addDays(30));
+            Passport::authorizationView('mcp::authorize');
+        }
 
         Event::listen(SyncStarting::class, [PlaidSync::class, 'authorize']);
         Event::listen(ApplyingSync::class, [PlaidSync::class, 'handle']);
