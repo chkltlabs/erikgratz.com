@@ -3,11 +3,13 @@
 namespace App\Models;
 
 use App\Enums\TravelMethod;
+use App\Models\Banking\BankTransaction;
 use App\Models\Traits\GetsDumped;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Activity extends Model
@@ -42,6 +44,11 @@ class Activity extends Model
     public function spends()
     {
         return $this->hasMany(Spend::class);
+    }
+
+    public function bankTransactions(): BelongsToMany
+    {
+        return $this->belongsToMany(BankTransaction::class)->withPivot('approved');
     }
 
     public function redemptions(): HasMany

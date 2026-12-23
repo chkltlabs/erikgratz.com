@@ -79,6 +79,7 @@ final class PlaidSync
             }
 
             $stored = $this->ledger->record($feed, $id, [
+                'plaid_transaction_id' => $row->id,
                 'posted' => $row->date->toDateString(),
                 'transacted_at' => $row->authorized_datetime,
                 'amount' => -$row->amount, 'description' => $row->name ?? 'Transaction',
