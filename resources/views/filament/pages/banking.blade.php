@@ -8,7 +8,7 @@
     <div class="eg-dashboard eg-banking">
         <nav class="eg-sections" aria-label="Banking">
             <a href="#sources" aria-current="page">Sources</a>
-            <a href="#mapping">Balances <span>{{ $feeds->count() }}</span></a>
+            <a href="#mapping">Balances <span>{{ count($balanceSources) }}</span></a>
             <a href="#matches">Card payments <span>{{ $pairs->count() }}</span></a>
             <a href="{{ BankTransactionResource::getUrl() }}">Transactions →</a>
             <a href="{{ Dashboard::getUrl(['view' => 'review']) }}#transactions">Inbox →</a>
@@ -133,8 +133,8 @@
                                 <option value="">Choose account or card</option>
                                 @foreach($targets as $kind => $options)
                                     <optgroup label="{{ $kind === 'card' ? 'Cards' : 'Accounts' }}">
-                                        @foreach($options as $key => $label)
-                                            <option value="{{ $key }}">{{ $label }}</option>
+                                        @foreach($options as $key => $option)
+                                            <option value="{{ $key }}">{{ $option->name }}</option>
                                         @endforeach
                                     </optgroup>
                                 @endforeach
@@ -174,41 +174,9 @@
 
         <section class="eg-panel" id="mapping">
             <div class="eg-head"><h2>Balance sources</h2><a class="eg-link" href="{{ Dashboard::getUrl(['view'=>'balances']) }}">Dashboard →</a></div>
-            <div class="eg-bank-block">
-                <p>Compare the numbers first. Turning on dashboard updates replaces the saved balance now and on future syncs. Turning them off keeps the last amount. Card debt is shown as positive.</p>
-            </div>
-            @forelse($feeds as $feed)
-                <div class="eg-bank-block eg-feed" wire:key="feed-{{ $feed->id }}">
-                    <div>
-                        <b>{{ $feed->name }}</b>
-                        <small>{{ $feed->connection?->institution ?? 'File' }} · @if($feed->source === 'plaid'){{ $feed->available_for_sync ? 'Checked' : 'Inactive' }} @endif{{ $feed->balance_date?->format('M j, Y') ?? 'No balance supplied' }}</small>
-                        @if($feed->kind === 'card')
-                            <small>{{ $feed->source === 'file' ? 'Keep pending charges up to date manually.' : 'Pending amounts stay manual until this feed supplies pending charges.' }}</small>
-                        @endif
-                    </div>
-                    <div>
-                        <small>Bank / dashboard</small>
-                        <b data-money>{{ $usd($feed->balance) }} / {{ $usd($feed->associated?->balance) }}</b>
-                        @if($feed->available_balance !== null)<small data-money>{{ $usd($feed->available_balance) }} available</small>@endif
-                    </div>
-                    <div>
-                        @if($feed->source === 'plaid')
-                            <x-filament::input.wrapper>
-                                <x-filament::input.select wire:model="mapping.{{ $feed->id }}" aria-label="Map {{ $feed->name }}">
-                                    <option value="">Unlinked</option>
-                                    @foreach($targets[$feed->kind] as $key => $label)
-                                        <option value="{{ $key }}">{{ $label }}</option>
-                                    @endforeach
-                                </x-filament::input.select>
-                            </x-filament::input.wrapper>
-                        @endif
-                        <label><x-filament::input.checkbox wire:model="publish.{{ $feed->id }}" :disabled="$feed->balance === null || ($feed->source === 'plaid' && (! $feed->available_for_sync || $feed->connection?->environment !== 'production'))"/> Update dashboard</label>
-                    </div>
-                    <x-filament::button size="sm" color="gray" wire:click="mapFeed('{{ $feed->id }}')" wire:confirm="Save this mapping? If updates are enabled the bank balance will replace your dashboard balance.">Save</x-filament::button>
-                </div>
-            @empty
-                <p class="eg-empty">Your first import or sync will appear here. Dashboard balances stay manual until you opt in.</p>
-            @endforelse
+            <x-balance-sources :rows="$balanceSources">
+                Your first import or sync will appear here. Dashboard balances stay manual until you opt in.
+            </x-balance-sources>
         </section>
 
         <div class="eg-grid">

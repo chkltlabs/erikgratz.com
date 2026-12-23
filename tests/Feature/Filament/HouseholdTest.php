@@ -13,7 +13,6 @@ use App\Models\Card;
 use App\Models\User;
 use App\Services\Banking\PlaidClient;
 use Dom\HTMLDocument;
-use Filament\Forms\Components\Toggle;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
@@ -139,7 +138,7 @@ class HouseholdTest extends TestCase
         $this->assertNull($credit->fresh()->household_transfer_pair);
 
         $page->set('profile', (string) $wife->id);
-        $this->assertSame([$card->id], $page->viewData('feeds')->modelKeys());
+        $this->assertSame([$card->id], array_map(fn (array $row): string => $row['feed']->id, $page->viewData('balanceSources')));
         $page->assertDontSee('Private card');
     }
 
@@ -151,37 +150,36 @@ class HouseholdTest extends TestCase
         $feed = $this->linkedFeed($member, ['kind' => 'card']);
         Transaction::factory()->for($feed, 'account')->create(['amount' => -9, 'is_pending' => true]);
         $target = 'card:'.$card->id;
-        $arguments = ['feed' => $feed->id];
-        $page = Livewire::actingAs(User::erik())->test(Household::class);
-        $this->assertRendersAction($page->html(), 'Map balance', 'mapBalance', [$feed->id]);
+        $page = Livewire::actingAs(User::erik())->test(Household::class)
+            ->assertSeeHtml('wire:model.change="mapping.'.$feed->id.'"')
+            ->assertSeeHtml('wire:submit="mapFeed(\''.$feed->id.'\')"')
+            ->assertSeeHtml('wire:confirm="Save this mapping?')
+            ->assertSet('mapping.'.$feed->id, '')
+            ->assertSee('$125.00 / —')
+            ->set('mapping.'.$feed->id, $target)
+            ->assertSee('$125.00 / $25.00');
+        $this->assertNull($feed->fresh()->associated_id);
 
-        $page->mountAction('mapBalance', $arguments)
-            ->assertSchemaStateSet(['target' => null, 'use_balance' => false])
-            ->fillForm(['target' => $target])
-            ->callMountedAction()->assertHasNoActionErrors()->assertNotified('Balance settings saved')
-            ->assertSee($card->name)->assertSee('Mapped');
+        $page->call('mapFeed', $feed->id)->assertHasNoErrors()->assertNotified('Balance settings saved')
+            ->assertSet('mapping.'.$feed->id, $target)->assertSet('publish.'.$feed->id, false);
         $this->assertTrue($feed->fresh()->associated->is($card));
         $this->assertFalse($feed->fresh()->use_balance);
         $this->assertEquals(25, $card->fresh()->balance);
         $this->assertEquals(10, $card->fresh()->pending);
 
-        $page->mountAction('mapBalance', $arguments)
-            ->assertSchemaStateSet(['target' => $target, 'use_balance' => false])
-            ->fillForm(['use_balance' => true])
-            ->callMountedAction()->assertHasNoActionErrors()->assertSee('Updates dashboard');
+        $page->set('publish.'.$feed->id, true)->call('mapFeed', $feed->id)
+            ->assertHasNoErrors()->assertSee('$125.00 / $125.00');
         $this->assertTrue($feed->fresh()->use_balance);
         $this->assertEquals(125, $card->fresh()->balance);
         $this->assertEquals(9, $card->fresh()->pending);
 
-        $page->mountAction('mapBalance', $arguments)
-            ->assertSchemaStateSet(['target' => $target, 'use_balance' => true])
-            ->fillForm(['use_balance' => false])
-            ->callMountedAction()->assertHasNoActionErrors()->assertSee('Mapped');
+        $page->set('publish.'.$feed->id, false)->call('mapFeed', $feed->id)
+            ->assertHasNoErrors()->assertSet('mapping.'.$feed->id, $target);
         $this->assertTrue($feed->fresh()->associated->is($card));
         $this->assertFalse($feed->fresh()->use_balance);
 
-        $page->mountAction('mapBalance', $arguments)->fillForm(['target' => null])
-            ->callMountedAction()->assertHasNoActionErrors()->assertDontSee($card->name);
+        $page->set('mapping.'.$feed->id, '')->call('mapFeed', $feed->id)
+            ->assertHasNoErrors()->assertSee('$125.00 / —');
         $this->assertNull($feed->fresh()->associated_id);
         $this->assertFalse($feed->fresh()->use_balance);
         $this->assertEquals(125, $card->fresh()->balance);
@@ -197,31 +195,53 @@ class HouseholdTest extends TestCase
         $foreignAccount = Account::factory()->for($member)->create(['display_name' => 'Euro savings', 'currency' => 'EUR']);
         $card = Card::factory()->for($member)->create();
         $feed = $this->linkedFeed($member, ['kind' => 'account']);
-        $arguments = ['feed' => $feed->id];
-        $page = Livewire::actingAs($manager)->test(Household::class)->mountAction('mapBalance', $arguments);
+        $page = Livewire::actingAs($manager)->test(Household::class)
+            ->assertDontSee($managersAccount->name)->assertDontSee($foreignAccount->name)->assertDontSee($card->name);
 
-        foreach (['account:'.$managersAccount->id, 'account:'.$foreignAccount->id, 'card:'.$card->id] as $target) {
-            $page->fillForm(['target' => $target])->callMountedAction()->assertHasActionErrors(['target' => 'in']);
+        foreach (['account:'.$managersAccount->id, 'account:'.$foreignAccount->id, 'card:'.$card->id, ['card:'.$card->id]] as $target) {
+            $page->set('mapping.'.$feed->id, $target)->call('mapFeed', $feed->id)->assertHasErrors('balanceSource.'.$feed->id);
             $this->assertNull($feed->fresh()->associated_id);
         }
 
-        $page->fillForm(['target' => 'account:'.$account->id, 'use_balance' => true])
-            ->callMountedAction()->assertHasNoActionErrors()->assertSee('Household savings');
+        $page->set('mapping.'.$feed->id, 'account:'.$account->id)->set('publish.'.$feed->id, true)
+            ->call('mapFeed', $feed->id)->assertHasNoErrors()->assertSee('Household savings');
         $this->assertTrue($feed->fresh()->associated->is($account));
         $this->assertEquals(125, $account->fresh()->balance);
     }
 
     #[Test]
-    public function balance_mapping_rejects_non_plaid_and_outside_household_feeds(): void
+    public function balance_mapping_rejects_manual_and_outside_household_feeds(): void
     {
         $outsideFeed = $this->linkedFeed(User::factory()->admin()->create(), ['kind' => 'account']);
-        $statement = Feed::factory()->for(User::amy())->create(['source' => 'file', 'kind' => 'account']);
+        $manual = Feed::factory()->for(User::amy())->create(['source' => null]);
 
-        foreach ([$outsideFeed, $statement] as $feed) {
-            Livewire::actingAs(User::erik())->test(Household::class)->assertDontSee('Map balance')
-                ->mountAction('mapBalance', ['feed' => $feed->id])->assertNotFound();
+        foreach ([$outsideFeed, $manual] as $feed) {
+            Livewire::actingAs(User::erik())->test(Household::class)->assertDontSee($feed->name)
+                ->call('mapFeed', $feed->id)->assertNotFound();
             $this->assertNull($feed->fresh()->associated_id);
         }
+    }
+
+    #[Test]
+    public function a_statement_can_publish_to_its_original_destination_from_household(): void
+    {
+        $member = User::amy();
+        $destination = Account::factory()->for($member)->create(['balance' => 80]);
+        $other = Account::factory()->for($member)->create(['balance' => 100]);
+        $feed = Feed::factory()->for($member)->for($destination, 'associated')->create([
+            'source' => 'file', 'kind' => 'account', 'balance' => 86,
+        ]);
+
+        Livewire::actingAs(User::erik())->test(Household::class)
+            ->assertDontSeeHtml('wire:model.change="mapping.'.$feed->id.'"')
+            ->assertSee('$86.00 / $80.00')
+            ->set('mapping.'.$feed->id, 'account:'.$other->id)
+            ->set('publish.'.$feed->id, true)
+            ->call('mapFeed', $feed->id)->assertHasNoErrors()->assertNotified('Balance settings saved');
+
+        $this->assertTrue($feed->fresh()->associated->is($destination));
+        $this->assertEquals(86, $destination->fresh()->balance);
+        $this->assertEquals(100, $other->fresh()->balance);
     }
 
     #[Test]
@@ -233,15 +253,14 @@ class HouseholdTest extends TestCase
         $replacement = $this->linkedFeed($member, ['kind' => 'account', 'balance' => 300]);
         $target = 'account:'.$account->id;
         $page = Livewire::actingAs(User::erik())->test(Household::class)
-            ->mountAction('mapBalance', ['feed' => $source->id])
-            ->fillForm(['target' => $target])->fillForm(['use_balance' => true])
-            ->callMountedAction()->assertHasNoActionErrors();
+            ->set('mapping.'.$source->id, $target)->set('publish.'.$source->id, true)
+            ->call('mapFeed', $source->id)->assertHasNoErrors();
         $this->assertTrue($source->fresh()->use_balance);
 
-        $page->mountAction('mapBalance', ['feed' => $replacement->id])
-            ->fillForm(['target' => $target])->fillForm(['use_balance' => true])
-            ->callMountedAction()
-            ->assertNotified('Turn off the previous balance source first.');
+        $page->set('mapping.'.$replacement->id, $target)->set('publish.'.$replacement->id, true)
+            ->call('mapFeed', $replacement->id)
+            ->assertHasErrors('balanceSource.'.$replacement->id)
+            ->assertSee('Turn off the previous balance source first.');
         $this->assertTrue($source->fresh()->use_balance);
         $this->assertNull($replacement->fresh()->associated_id);
         $this->assertEquals(125, $account->fresh()->balance);
@@ -254,12 +273,14 @@ class HouseholdTest extends TestCase
         $card = Card::factory()->for($member)->create(['balance' => 50]);
         $feed = $this->linkedFeed($member, ['kind' => 'card'], environment: 'sandbox');
 
-        Livewire::actingAs(User::erik())->test(Household::class)
-            ->mountAction('mapBalance', ['feed' => $feed->id])
-            ->fillForm(['target' => 'card:'.$card->id])
-            ->assertSchemaComponentExists('use_balance', checkComponentUsing: fn (Toggle $toggle): bool => $toggle->isDisabled())
-            ->fillForm(['use_balance' => true])
-            ->callMountedAction()->assertHasNoActionErrors()->assertNotified('Balance settings saved');
+        $page = Livewire::actingAs(User::erik())->test(Household::class)
+            ->set('mapping.'.$feed->id, 'card:'.$card->id);
+        $html = HTMLDocument::createFromString($page->html(), LIBXML_NOERROR);
+        $this->assertTrue($html->querySelector('input[wire\:model="publish.'.$feed->id.'"]')->hasAttribute('disabled'));
+        $page->set('publish.'.$feed->id, true)->call('mapFeed', $feed->id)
+            ->assertHasErrors('balanceSource.'.$feed->id);
+        $page->set('publish.'.$feed->id, false)->call('mapFeed', $feed->id)
+            ->assertHasNoErrors()->assertNotified('Balance settings saved');
 
         $this->assertTrue($feed->fresh()->associated->is($card));
         $this->assertFalse($feed->fresh()->use_balance);
@@ -312,7 +333,9 @@ class HouseholdTest extends TestCase
         $dashboard->call('syncBank', $connection->id)->assertHasNoErrors();
         $this->assertDatabaseCount('bank_feed_accounts', 1);
         $this->assertDatabaseHas('bank_feed_accounts', ['user_id' => $wife->id, 'bank_connection_id' => $connection->id, 'use_balance' => false]);
-        $dashboard->call('disconnect', $connection->id)->assertHasNoErrors();
+        $feed = $connection->ledgerFeeds()->withoutGlobalScope('feedOwner')->sole();
+        $dashboard->set('publish.'.$feed->id, true)->call('disconnect', $connection->id)
+            ->assertHasNoErrors()->assertSet('publish.'.$feed->id, false);
         $this->assertSame('disconnected', $connection->fresh()->status);
         $this->assertDatabaseHas('bank_feed_accounts', ['bank_connection_id' => $connection->id, 'available_for_sync' => false]);
     }

@@ -2,9 +2,9 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Concerns\InteractsWithBalanceSources;
 use App\Models\Banking\BankFeedAccount;
 use App\Models\User;
-use App\Services\Banking\BankLedger;
 use App\Services\Banking\HouseholdBanking;
 use App\Services\Banking\PlaidClient;
 use App\Services\Banking\PlaidSync;
@@ -12,17 +12,16 @@ use App\Services\Banking\Reconciliation;
 use BackedEnum;
 use DomainException;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Select;
-use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
-use Filament\Schemas\Components\Utilities\Get;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Livewire\WithPagination;
 use UnitEnum;
 
 class Household extends Page
 {
+    use InteractsWithBalanceSources;
     use WithPagination;
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-home';
@@ -89,59 +88,14 @@ class Household extends Page
         $this->attempt(function () use ($household, $client, $id): void {
             $connection = $household->connections($this->manager())->where('environment', $client->environment())->findOrFail($id);
             $client->disconnect($connection);
+            $this->reset('mapping', 'publish');
             Notification::make()->title('Bank connection disconnected')->success()->send();
         });
     }
 
-    public function mapBalanceAction(): Action
+    protected function balanceSourceQuery(): Builder
     {
-        return Action::make('mapBalance')
-            ->label('Map balance')
-            ->color('gray')
-            ->size('sm')
-            ->modalHeading('Map balance source')
-            ->modalSubmitActionLabel('Save')
-            ->fillForm(function (array $arguments): array {
-                $feed = $this->mappingFeed($arguments);
-
-                return [
-                    'target' => $feed->associated_id ? $feed->associated_type.':'.$feed->associated_id : null,
-                    'use_balance' => $feed->use_balance,
-                ];
-            })
-            ->schema(function (array $arguments, BankLedger $ledger): array {
-                $feed = $this->mappingFeed($arguments);
-                $targets = $ledger->mappingTargets($feed->user, $feed->kind);
-                $canPublish = $ledger->canPublishBalance($feed);
-
-                return [
-                    Select::make('target')
-                        ->label($feed->kind === 'card' ? 'Card' : 'Account')
-                        ->options($targets)
-                        ->in($targets->keys()->all())
-                        ->placeholder('Unlinked')
-                        ->searchable()
-                        ->live(),
-                    Toggle::make('use_balance')
-                        ->label('Update dashboard')
-                        ->helperText($canPublish
-                            ? 'Use the feed balance on the legacy dashboard.'
-                            : 'A successful production sync with a balance is required.')
-                        ->disabled(fn (Get $get): bool => ! $canPublish || blank($get('target'))),
-                ];
-            })
-            ->successNotificationTitle('Balance settings saved')
-            ->action(function (array $arguments, array $data, BankLedger $ledger, Action $action): void {
-                $feed = $this->mappingFeed($arguments);
-                try {
-                    $ledger->map($feed->user, $feed->id, $data['target'] ?? '', (bool) ($data['use_balance'] ?? false));
-                } catch (DomainException $error) {
-                    $action->failureNotificationTitle($error->getMessage())->sendFailureNotification();
-                    $action->halt();
-                }
-
-                $action->success();
-            });
+        return app(HouseholdBanking::class)->feeds($this->manager());
     }
 
     public function matchPaymentAction(): Action
@@ -192,7 +146,7 @@ class Household extends Page
         $client = app(PlaidClient::class);
         $profiles = $household->profiles($manager);
         $selected = $profiles->find($this->profile);
-        $feeds = $household->feeds($manager)->with(['user', 'associated.user'])->orderBy('name')->get();
+        $feeds = $this->balanceSourceQuery()->orderBy('name')->get();
         $balances = $feeds->filter(fn (BankFeedAccount $feed): bool => $feed->balance !== null
             && ($feed->source === 'file' || $feed->available_for_sync));
         $cash = $balances->where('kind', 'account');
@@ -211,7 +165,7 @@ class Household extends Page
                 ->where('status', '!=', 'disconnected')->orderBy('institution')->get(),
             'cash' => $cash->isEmpty() ? null : $cash->sum('balance'),
             'cards' => $cards->isEmpty() ? null : $cards->sum('balance'),
-            'feeds' => $feeds,
+            'balanceSources' => $this->balanceSourceRows($feeds),
             'transactions' => $transactions->paginate(25),
             ...app(Reconciliation::class)->summary($manager, household: true),
         ];
@@ -222,19 +176,6 @@ class Household extends Page
         abort_unless(static::canAccess(), 403);
 
         return auth()->user();
-    }
-
-    /** @param array<string, mixed> $arguments */
-    private function mappingFeed(array $arguments): BankFeedAccount
-    {
-        $id = $arguments['feed'] ?? null;
-        abort_unless(is_string($id), 404);
-
-        $feed = app(HouseholdBanking::class)->feeds($this->manager())->where('source', 'plaid')
-            ->with(['user', 'connection'])->find($id);
-        abort_if($feed === null, 404);
-
-        return $feed;
     }
 
     private function attempt(callable $action): void

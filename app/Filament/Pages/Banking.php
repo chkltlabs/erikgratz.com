@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Concerns\InteractsWithBalanceSources;
 use App\Models\BankConnection;
 use App\Models\Banking\BankFeedAccount as Feed;
 use App\Models\User;
@@ -14,8 +15,8 @@ use BackedEnum;
 use DomainException;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Support\Collection;
 use Livewire\Attributes\Locked;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
@@ -23,6 +24,7 @@ use UnitEnum;
 
 class Banking extends Page
 {
+    use InteractsWithBalanceSources;
     use WithFileUploads;
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-building-library';
@@ -49,10 +51,6 @@ class Banking extends Page
     #[Locked]
     public ?array $preview = null;
 
-    public array $mapping = [];
-
-    public array $publish = [];
-
     public static function canAccess(): bool
     {
         return auth()->user()?->is_admin === true;
@@ -63,14 +61,6 @@ class Banking extends Page
         abort_unless(static::canAccess(), 403);
 
         return auth()->user();
-    }
-
-    public function mount(): void
-    {
-        foreach ($this->feeds() as $feed) {
-            $this->mapping[$feed->id] = $feed->associated_id ? $feed->associated_type.':'.$feed->associated_id : '';
-            $this->publish[$feed->id] = $feed->use_balance;
-        }
     }
 
     public function updated(string $property): void
@@ -104,7 +94,6 @@ class Banking extends Page
         $this->attempt(function () use ($import): void {
             $result = $import->run($this->owner(), $this->statement, $this->destination, $this->reverse, $this->preview['digest']);
             $this->discard();
-            $this->mount();
             $this->success($result['new'].' imported · '.$result['skipped'].' duplicates skipped');
         });
     }
@@ -163,17 +152,8 @@ class Banking extends Page
     {
         $this->attempt(function () use ($id, $client): void {
             $client->disconnect(BankConnection::forUser($this->owner())->findOrFail($id));
-            $this->mount();
+            $this->reset('mapping', 'publish');
             $this->success('Sync stopped. Check linked apps at the bank to revoke remaining permissions.');
-        });
-    }
-
-    public function mapFeed(string $id, BankLedger $ledger): void
-    {
-        $this->attempt(function () use ($id, $ledger): void {
-            $ledger->map($this->owner(), $id, $this->mapping[$id] ?? '', ($this->publish[$id] ?? false) === true);
-            $this->mount();
-            $this->success('Balance settings saved');
         });
     }
 
@@ -204,10 +184,9 @@ class Banking extends Page
         Notification::make()->title($message)->success()->send();
     }
 
-    private function feeds(): Collection
+    protected function balanceSourceQuery(): Builder
     {
-        return Feed::where('user_id', $this->owner()->id)->whereNotNull('source')
-            ->with(['associated', 'connection'])->orderBy('name')->get();
+        return Feed::where('user_id', $this->owner()->id)->whereNotNull('source');
     }
 
     protected function getViewData(): array
@@ -215,14 +194,15 @@ class Banking extends Page
         $owner = $this->owner();
         $client = app(PlaidClient::class);
         $ledger = app(BankLedger::class);
+        $targets = ['account' => $ledger->mappingTargets($owner, 'account'), 'card' => $ledger->mappingTargets($owner, 'card')];
 
         return [
             'configured' => $client->configured(), 'environment' => $client->environment(),
             'connections' => BankConnection::forUser($owner)->where('environment', $client->environment())
                 ->where(fn ($query) => $query->where('status', '!=', 'disconnected')->orWhere('health_action', 'stop_sync'))
                 ->with('ledgerFeeds')->orderBy('institution')->get(),
-            'targets' => ['account' => $ledger->mappingTargets($owner, 'account'), 'card' => $ledger->mappingTargets($owner, 'card')],
-            'feeds' => $this->feeds(),
+            'targets' => $targets,
+            'balanceSources' => $this->balanceSourceRows($this->balanceSourceQuery()->orderBy('name')->get(), [$owner->id => $targets]),
             ...app(Reconciliation::class)->summary($owner),
         ];
     }

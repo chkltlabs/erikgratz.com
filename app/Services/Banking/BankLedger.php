@@ -26,11 +26,11 @@ final class BankLedger
         return $this->targetQuery($owner, $type)->lockForUpdate()->findOrFail($id);
     }
 
-    /** @return Collection<string, string> */
+    /** @return Collection<string, Account|Card> */
     public function mappingTargets(User $owner, string $type): Collection
     {
         return $this->targetQuery($owner, $type)->with('user')->get()
-            ->mapWithKeys(fn (Account|Card $target): array => [$type.':'.$target->id => $target->name]);
+            ->keyBy(fn (Account|Card $target): string => $type.':'.$target->id);
     }
 
     private function targetQuery(User $owner, string $type): Builder
