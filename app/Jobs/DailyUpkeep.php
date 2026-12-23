@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Models\Payment;
 use App\Services\TravelWallet\BenefitRefresher;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -14,13 +15,11 @@ class DailyUpkeep implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    /**
-     * Execute the job.
-     *
-     * @return void
-     */
-    public function handle()
+    public function handle(): void
     {
+        $today = now()->toDateString();
+        Payment::markScheduledPaymentsPaid($today, $today);
+
         Artisan::call('fx:refresh');
 
         app(BenefitRefresher::class)->refreshAll();
