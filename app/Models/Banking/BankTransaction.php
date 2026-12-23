@@ -2,10 +2,14 @@
 
 namespace App\Models\Banking;
 
+use App\Models\Activity;
+use Carbon\CarbonInterface;
+use ChkltLabs\LaravelPlaid\Models\Transaction as PlaidTransaction;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -56,6 +60,7 @@ class BankTransaction extends Model
     protected $fillable = [
         'id',
         'bank_feed_account_id',
+        'plaid_transaction_id',
         'posted',
         'amount',
         'description',
@@ -80,6 +85,21 @@ class BankTransaction extends Model
     public function account(): BelongsTo
     {
         return $this->belongsTo(BankFeedAccount::class, 'bank_feed_account_id');
+    }
+
+    public function plaidTransaction(): BelongsTo
+    {
+        return $this->belongsTo(PlaidTransaction::class);
+    }
+
+    public function activities(): BelongsToMany
+    {
+        return $this->belongsToMany(Activity::class)->withPivot('approved');
+    }
+
+    public function purchaseDate(): CarbonInterface
+    {
+        return $this->plaidTransaction?->authorized_date ?? $this->transacted_at ?? $this->posted;
     }
 
     public function spend(): MorphTo

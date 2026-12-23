@@ -159,7 +159,8 @@ class PlaidSyncTest extends TestCase
         $connection = $this->connection();
         Http::fake([
             self::API.'transactions/sync' => Http::response($this->page('partial', [
-                $this->transaction('first', 10), [...$this->transaction('other', 20), 'iso_currency_code' => 'CAD'],
+                [...$this->transaction('first', 10), 'authorized_date' => '2025-03-10', 'location' => ['city' => 'Istanbul']],
+                [...$this->transaction('other', 20), 'iso_currency_code' => 'CAD'],
             ])),
             self::API.'accounts/get' => Http::response($this->accounts(123)),
         ]);
@@ -167,6 +168,9 @@ class PlaidSyncTest extends TestCase
         $this->assertDatabaseCount('bank_feed_accounts', 1);
         $this->assertDatabaseCount('bank_transactions', 1);
         $this->assertDatabaseCount('plaid_transactions', 2);
+        $ledgerTransaction = Transaction::sole();
+        $this->assertSame('Istanbul', $ledgerTransaction->plaidTransaction->payload->location->city);
+        $this->assertSame('2025-03-10', $ledgerTransaction->purchaseDate()->toDateString());
         $this->assertSame('CAD', $connection->transactions()->where('provider_id', 'other')->sole()->iso_currency_code);
         $this->assertSame('partial', $connection->fresh()->cursor);
         $this->assertDatabaseCount('plaid_api_responses', 2);

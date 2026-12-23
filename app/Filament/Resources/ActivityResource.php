@@ -7,6 +7,7 @@ use App\Filament\Forms\Components\LocationPicker;
 use App\Filament\Resources\ActivityResource\Pages\CreateActivity;
 use App\Filament\Resources\ActivityResource\Pages\EditActivity;
 use App\Filament\Resources\ActivityResource\Pages\ListActivities;
+use App\Filament\Resources\ActivityResource\RelationManagers\BankTransactionsRelationManager;
 use App\Filament\Resources\ActivityResource\RelationManagers\RedemptionsRelationManager;
 use App\Filament\Resources\ActivityResource\RelationManagers\SpendsRelationManager;
 use App\Models\Activity;
@@ -211,6 +212,7 @@ class ActivityResource extends Resource
     {
         return [
             SpendsRelationManager::class,
+            'trip-transactions' => BankTransactionsRelationManager::class,
             RedemptionsRelationManager::class,
         ];
     }

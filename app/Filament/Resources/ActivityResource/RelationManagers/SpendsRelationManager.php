@@ -6,6 +6,7 @@ use App\Filament\Forms\Components\LocationPicker;
 use App\Filament\Resources\ActivityResource;
 use App\Filament\Resources\SpendResource;
 use App\Models\Activity;
+use App\Services\Banking\ActivityTransactionReview;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
@@ -17,8 +18,10 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
+use Filament\Tables\Columns\Summarizers\Summarizer;
 use Filament\Tables\Table;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Number;
 use Malzariey\FilamentDaterangepickerFilter\Fields\DateRangePicker;
 
 class SpendsRelationManager extends RelationManager
@@ -33,9 +36,18 @@ class SpendsRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
+        $table->columns(SpendResource::tableSchema());
+        $table->getColumn('amount')->summarize(
+            Summarizer::make('during_trip')
+                ->label('Spend During Trip')
+                ->money('USD')
+                ->using(fn (): float => $this->duringTrip()),
+        );
+
         return $table
             ->recordTitleAttribute('name')
-            ->columns(SpendResource::tableSchema())
+            ->summaries(pageCondition: false)
+            ->emptyStateDescription(fn (): string => 'Spend During Trip · '.Number::currency($this->duringTrip()))
             ->filters([
                 //
             ])
@@ -78,5 +90,10 @@ class SpendsRelationManager extends RelationManager
                         }),
                 ]),
             ]);
+    }
+
+    private function duringTrip(): float
+    {
+        return app(ActivityTransactionReview::class)->total(auth()->user(), $this->getOwnerRecord());
     }
 }
