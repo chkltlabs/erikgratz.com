@@ -83,24 +83,9 @@
                     </x-filament::input.select>
                 </x-filament::input.wrapper>
             </div>
-            @forelse($feeds as $feed)
-                <div class="eg-bank-block eg-bank-line" wire:key="household-feed-{{ $feed->id }}">
-                    <span>
-                        <b>{{ $feed->name }}</b><small>{{ $feed->user->name }}{{ $feed->balance_date ? ' · '.$feed->balance_date->format('M j, Y') : '' }}</small>
-                        @if($feed->source === 'plaid' && $feed->associated?->user_id === $feed->user_id)
-                            <small>Mapped to {{ $feed->associated->name }}@if($feed->use_balance) · Updates dashboard @endif</small>
-                        @endif
-                    </span>
-                    <div class="eg-bank-actions">
-                        <b data-money>{{ $feed->balance === null ? '—' : Number::currency((float) $feed->balance) }}</b>
-                        @if($feed->source === 'plaid')
-                            {{ ($this->mapBalanceAction)(['feed' => $feed->id]) }}
-                        @endif
-                    </div>
-                </div>
-            @empty
-                <p class="eg-empty">No connected accounts or imported statements for this view.</p>
-            @endforelse
+            <x-balance-sources :rows="$balanceSources" show-owner>
+                No connected accounts or imported statements for this view.
+            </x-balance-sources>
         </section>
 
         <section class="eg-panel" id="payments" @unless($pendingLink) wire:init="acceptMatchedPayments" @endunless>

@@ -52,7 +52,7 @@ class BankingTest extends TestCase
             ->set('reverse', false)->call('previewFile')
             ->call('importFile')->assertHasNoErrors()->assertSee('No balance supplied');
         $this->assertSame('-16.25', Transaction::sole()->amount);
-        $page->set('publish.'.Feed::sole()->id, true)->call('mapFeed', Feed::sole()->id)->assertHasErrors('banking');
+        $page->set('publish.'.Feed::sole()->id, true)->call('mapFeed', Feed::sole()->id)->assertHasErrors('balanceSource.'.Feed::sole()->id);
         Http::assertNothingSent();
     }
 
@@ -93,10 +93,18 @@ class BankingTest extends TestCase
         $this->assertFalse(BankTransactionResource::canDelete($row));
 
         $page = Livewire::test(Banking::class)
+            ->assertSeeHtml('wire:model.change="mapping.'.$feed->id.'"')
+            ->assertSeeHtml('wire:submit="mapFeed(\''.$feed->id.'\')"')
+            ->assertSeeHtml('wire:confirm="Save this mapping?')
+            ->assertDontSeeHtml('wire:model.change="mapping.'.$statement->id.'"')
             ->set('mapping.'.$feed->id, 'account:'.$account->id)
-            ->set('publish.'.$feed->id, true)->call('mapFeed', $feed->id)->assertHasNoErrors();
+            ->assertSee('$145.00 / $80.00');
+        $this->assertNull($feed->fresh()->associated_id);
+        $this->assertSame(80.0, $account->fresh()->balance);
+
+        $page->set('publish.'.$feed->id, true)->call('mapFeed', $feed->id)->assertHasNoErrors();
         $this->assertSame(145.0, $account->fresh()->balance);
-        $page->set('publish.'.$statement->id, true)->call('mapFeed', $statement->id)->assertHasErrors('banking');
+        $page->set('publish.'.$statement->id, true)->call('mapFeed', $statement->id)->assertHasErrors('balanceSource.'.$statement->id);
         $this->assertFalse($statement->fresh()->use_balance);
         $page->set('mapping.'.$feed->id, '')->call('mapFeed', $feed->id)->assertHasNoErrors();
         $this->assertNull($feed->fresh()->associated_id);
