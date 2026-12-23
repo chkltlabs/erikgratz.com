@@ -10,6 +10,7 @@ use App\Models\Card;
 use App\Models\TransactionRule;
 use App\Models\User;
 use DomainException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -21,13 +22,26 @@ final class BankLedger
     public function target(User $owner, string $key): Card|Account
     {
         [$type, $id] = array_pad(explode(':', $key, 2), 2, null);
+
+        return $this->targetQuery($owner, $type)->lockForUpdate()->findOrFail($id);
+    }
+
+    /** @return Collection<string, string> */
+    public function mappingTargets(User $owner, string $type): Collection
+    {
+        return $this->targetQuery($owner, $type)->with('user')->get()
+            ->mapWithKeys(fn (Account|Card $target): array => [$type.':'.$target->id => $target->name]);
+    }
+
+    private function targetQuery(User $owner, string $type): Builder
+    {
         $query = match ($type) {
             'account' => Account::query()->where('currency', 'USD'),
             'card' => Card::query(),
             default => throw new DomainException('Select a bank account or credit card.'),
         };
 
-        return $query->forUser($owner)->lockForUpdate()->findOrFail($id);
+        return $query->forUser($owner);
     }
 
     public function organization(string $name): string
@@ -59,7 +73,8 @@ final class BankLedger
     public function map(User $owner, string $id, string $target, bool $useBalance): void
     {
         DB::transaction(function () use ($owner, $id, $target, $useBalance): void {
-            $feed = Feed::where('user_id', $owner->id)->whereNotNull('source')->lockForUpdate()->findOrFail($id);
+            $feed = Feed::withoutGlobalScope('feedOwner')->where('user_id', $owner->id)->whereNotNull('source')
+                ->lockForUpdate()->findOrFail($id);
             if ($target === '' && $feed->source === 'plaid') {
                 $feed->associated()->dissociate();
                 $feed->update(['use_balance' => false]);
@@ -70,11 +85,11 @@ final class BankLedger
             if ($account->getMorphClass() !== $feed->kind || ($feed->source === 'file' && ! $feed->associated?->is($account))) {
                 throw new DomainException('The account type or statement destination does not match.');
             }
-            if ($useBalance && ($feed->balance === null || ($feed->source === 'plaid'
-                && (! $feed->available_for_sync || $feed->connection?->status !== 'synced' || $feed->connection->environment !== 'production')))) {
+            if ($useBalance && ! $this->canPublishBalance($feed)) {
                 throw new DomainException('A successful live sync or dated statement balance is required.');
             }
-            if ($account->bankFeedAccount()->whereKeyNot($id)->whereNotNull('source')->where('use_balance', true)->exists() && $useBalance) {
+            if ($useBalance && $account->bankFeedAccount()->withoutGlobalScope('feedOwner')->whereKeyNot($id)
+                ->whereNotNull('source')->where('use_balance', true)->exists()) {
                 throw new DomainException('Turn off the previous balance source first.');
             }
 
@@ -82,6 +97,12 @@ final class BankLedger
             $feed->update(['use_balance' => $useBalance]);
             $this->publish($feed);
         });
+    }
+
+    public function canPublishBalance(Feed $feed): bool
+    {
+        return $feed->balance !== null && ($feed->source !== 'plaid'
+            || ($feed->available_for_sync && $feed->connection?->status === 'synced' && $feed->connection->environment === 'production'));
     }
 
     public function publish(Feed $feed): void
