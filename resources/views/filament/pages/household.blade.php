@@ -85,8 +85,18 @@
             </div>
             @forelse($feeds as $feed)
                 <div class="eg-bank-block eg-bank-line" wire:key="household-feed-{{ $feed->id }}">
-                    <span><b>{{ $feed->name }}</b><small>{{ $feed->user->name }}{{ $feed->balance_date ? ' · '.$feed->balance_date->format('M j, Y') : '' }}</small></span>
-                    <b data-money>{{ $feed->balance === null ? '—' : Number::currency((float) $feed->balance) }}</b>
+                    <span>
+                        <b>{{ $feed->name }}</b><small>{{ $feed->user->name }}{{ $feed->balance_date ? ' · '.$feed->balance_date->format('M j, Y') : '' }}</small>
+                        @if($feed->source === 'plaid' && $feed->associated?->user_id === $feed->user_id)
+                            <small>Mapped to {{ $feed->associated->name }}@if($feed->use_balance) · Updates dashboard @endif</small>
+                        @endif
+                    </span>
+                    <div class="eg-bank-actions">
+                        <b data-money>{{ $feed->balance === null ? '—' : Number::currency((float) $feed->balance) }}</b>
+                        @if($feed->source === 'plaid')
+                            {{ ($this->mapBalanceAction)(['feed' => $feed->id]) }}
+                        @endif
+                    </div>
                 </div>
             @empty
                 <p class="eg-empty">No connected accounts or imported statements for this view.</p>
@@ -103,7 +113,7 @@
                             <b data-money>{{ Number::currency((float) $entry->amount) }}</b>
                         </div>
                     @endforeach
-                    <div class="eg-bank-actions"><x-filament::button size="sm" color="gray" wire:click="pair(@js($debit->id), @js($credit->id))">Match payment</x-filament::button></div>
+                    <div class="eg-bank-actions">{{ ($this->matchPaymentAction)(['debit' => $debit->id, 'credit' => $credit->id]) }}</div>
                 </div>
             @empty
                 <p class="eg-empty">No unmatched payment pairs.</p>
@@ -115,7 +125,7 @@
                 <div class="eg-bank-block eg-bank-line" wire:key="household-match-{{ $entry->household_transfer_pair }}">
                     <span>{{ $entry->account->name }}<small>Matched · {{ $entry->account->user->name }} · {{ $entry->posted->format('M j, Y') }}</small></span>
                     <b data-money>{{ Number::currency((float) $entry->amount) }}</b>
-                    <x-filament::button size="sm" color="gray" wire:click="undoPair(@js($entry->household_transfer_pair))">Undo</x-filament::button>
+                    {{ ($this->undoPaymentAction)(['pair' => $entry->household_transfer_pair]) }}
                 </div>
             @endforeach
         </section>
@@ -132,7 +142,7 @@
                     </span>
                     <b data-money>{{ Number::currency((float) $entry->amount) }}</b>
                     @if($entry->household_transfer_pair)
-                        <x-filament::button size="sm" color="gray" wire:click="undoPair(@js($entry->household_transfer_pair))">Undo match</x-filament::button>
+                        {{ ($this->undoPaymentAction)(['pair' => $entry->household_transfer_pair]) }}
                     @endif
                 </div>
             @empty

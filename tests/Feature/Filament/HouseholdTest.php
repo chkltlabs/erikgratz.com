@@ -4,12 +4,16 @@ namespace Tests\Feature\Filament;
 
 use App\Filament\Pages\Banking;
 use App\Filament\Pages\Household;
+use App\Models\Account;
 use App\Models\BankConnection;
 use App\Models\Banking\BankFeedAccount as Feed;
 use App\Models\Banking\BankInstitution;
 use App\Models\Banking\BankTransaction as Transaction;
+use App\Models\Card;
 use App\Models\User;
 use App\Services\Banking\PlaidClient;
+use Dom\HTMLDocument;
+use Filament\Forms\Components\Toggle;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
@@ -75,12 +79,14 @@ class HouseholdTest extends TestCase
             $this->assertNull($entry->fresh()->household_transfer_pair);
         }
 
-        $household->call('undoPair', $bankDebit->fresh()->household_transfer_pair)->call('acceptMatchedPayments');
+        $household->callAction('undoPayment', arguments: ['pair' => $bankDebit->fresh()->household_transfer_pair])
+            ->assertNotified('Payment match undone')->call('acceptMatchedPayments');
         $this->assertNull($bankDebit->fresh()->household_transfer_pair);
         $this->assertNull($bankCredit->fresh()->household_transfer_pair);
         $household->call('gotoPage', 2, 'paymentsPage');
         $this->assertContains($unreferenced->id, collect($household->viewData('pairs')->items())->pluck('0.id'));
-        $household->call('pair', $unreferenced->id, $manualCredit->id)->assertHasNoErrors();
+        $household->callAction('matchPayment', arguments: ['debit' => $unreferenced->id, 'credit' => $manualCredit->id])
+            ->assertNotified('Payment matched');
         $this->assertNotNull($unreferenced->fresh()->household_transfer_pair);
     }
 
@@ -102,10 +108,17 @@ class HouseholdTest extends TestCase
 
         $this->actingAs($manager);
         $page = Livewire::test(Household::class)->assertSee('Erik Checking')->assertSee('Amy Card')->assertSee('$295.00')
-            ->assertDontSee($unrelated->name)->assertDontSee($manual->name)
-            ->call('pair', $debit->id, $private->id)->assertHasErrors('banking')
-            ->call('pair', $debit->id, $older->id)->assertHasErrors('banking')
-            ->call('pair', $debit->id, $credit->id)->assertHasNoErrors()->assertSee('Undo')->assertSee('$45.00');
+            ->assertDontSee($unrelated->name)->assertDontSee($manual->name);
+        $this->assertRendersAction($page->html(), 'Match payment', 'matchPayment', [$debit->id, $credit->id]);
+        $page->callAction('matchPayment', arguments: ['debit' => $debit->id, 'credit' => $private->id])
+            ->assertNotified('These transactions no longer match. Review the latest suggestions.');
+        $page->callAction('matchPayment', arguments: ['debit' => $debit->id, 'credit' => $older->id])
+            ->assertNotified('These transactions no longer match. Review the latest suggestions.');
+        $this->assertNull($debit->fresh()->household_transfer_pair);
+
+        $arguments = ['debit' => $debit->id, 'credit' => $credit->id];
+        $page->callAction('matchPayment', arguments: $arguments)->assertHasNoErrors()
+            ->assertNotified('Payment matched')->assertSee('$45.00');
 
         $pair = $debit->fresh()->household_transfer_pair;
         $this->assertNotNull($pair);
@@ -114,11 +127,13 @@ class HouseholdTest extends TestCase
         $this->assertNull($credit->fresh()->transfer_pair);
         Livewire::test(Banking::class)->assertDontSee('Amy Card')->assertSee('$250.00');
 
-        $page->call('undoPair', $pair)->assertSee('$295.00')->assertSee('Match payment');
+        $this->assertRendersAction($page->html(), 'Undo match', 'undoPayment', [$pair]);
+        $page->callAction('undoPayment', arguments: ['pair' => $pair])
+            ->assertNotified('Payment match undone')->assertSee('$295.00')->assertSee('Match payment');
         $this->assertNull($debit->fresh()->household_transfer_pair);
         $this->assertNull($credit->fresh()->household_transfer_pair);
 
-        $page->call('pair', $debit->id, $credit->id)->assertHasNoErrors();
+        $page->callAction('matchPayment', arguments: $arguments)->assertHasNoErrors();
         $debit->update(['amount' => -251]);
         $this->assertNull($debit->fresh()->household_transfer_pair);
         $this->assertNull($credit->fresh()->household_transfer_pair);
@@ -126,6 +141,129 @@ class HouseholdTest extends TestCase
         $page->set('profile', (string) $wife->id);
         $this->assertSame([$card->id], $page->viewData('feeds')->modelKeys());
         $page->assertDontSee('Private card');
+    }
+
+    #[Test]
+    public function the_manager_can_map_publish_and_unlink_a_household_members_card(): void
+    {
+        $member = User::amy();
+        $card = Card::factory()->for($member)->create(['name' => 'Manual travel card', 'balance' => 25, 'pending' => 10]);
+        $feed = $this->linkedFeed($member, ['kind' => 'card']);
+        Transaction::factory()->for($feed, 'account')->create(['amount' => -9, 'is_pending' => true]);
+        $target = 'card:'.$card->id;
+        $arguments = ['feed' => $feed->id];
+        $page = Livewire::actingAs(User::erik())->test(Household::class);
+        $this->assertRendersAction($page->html(), 'Map balance', 'mapBalance', [$feed->id]);
+
+        $page->mountAction('mapBalance', $arguments)
+            ->assertSchemaStateSet(['target' => null, 'use_balance' => false])
+            ->fillForm(['target' => $target])
+            ->callMountedAction()->assertHasNoActionErrors()->assertNotified('Balance settings saved')
+            ->assertSee($card->name)->assertSee('Mapped');
+        $this->assertTrue($feed->fresh()->associated->is($card));
+        $this->assertFalse($feed->fresh()->use_balance);
+        $this->assertEquals(25, $card->fresh()->balance);
+        $this->assertEquals(10, $card->fresh()->pending);
+
+        $page->mountAction('mapBalance', $arguments)
+            ->assertSchemaStateSet(['target' => $target, 'use_balance' => false])
+            ->fillForm(['use_balance' => true])
+            ->callMountedAction()->assertHasNoActionErrors()->assertSee('Updates dashboard');
+        $this->assertTrue($feed->fresh()->use_balance);
+        $this->assertEquals(125, $card->fresh()->balance);
+        $this->assertEquals(9, $card->fresh()->pending);
+
+        $page->mountAction('mapBalance', $arguments)
+            ->assertSchemaStateSet(['target' => $target, 'use_balance' => true])
+            ->fillForm(['use_balance' => false])
+            ->callMountedAction()->assertHasNoActionErrors()->assertSee('Mapped');
+        $this->assertTrue($feed->fresh()->associated->is($card));
+        $this->assertFalse($feed->fresh()->use_balance);
+
+        $page->mountAction('mapBalance', $arguments)->fillForm(['target' => null])
+            ->callMountedAction()->assertHasNoActionErrors()->assertDontSee($card->name);
+        $this->assertNull($feed->fresh()->associated_id);
+        $this->assertFalse($feed->fresh()->use_balance);
+        $this->assertEquals(125, $card->fresh()->balance);
+    }
+
+    #[Test]
+    public function balance_mapping_uses_the_feeds_owner_account_type_and_currency(): void
+    {
+        $manager = User::erik();
+        $member = User::amy();
+        $account = Account::factory()->for($member)->create(['display_name' => 'Household savings', 'balance' => 50]);
+        $managersAccount = Account::factory()->for($manager)->create(['display_name' => 'Other profile savings']);
+        $foreignAccount = Account::factory()->for($member)->create(['display_name' => 'Euro savings', 'currency' => 'EUR']);
+        $card = Card::factory()->for($member)->create();
+        $feed = $this->linkedFeed($member, ['kind' => 'account']);
+        $arguments = ['feed' => $feed->id];
+        $page = Livewire::actingAs($manager)->test(Household::class)->mountAction('mapBalance', $arguments);
+
+        foreach (['account:'.$managersAccount->id, 'account:'.$foreignAccount->id, 'card:'.$card->id] as $target) {
+            $page->fillForm(['target' => $target])->callMountedAction()->assertHasActionErrors(['target' => 'in']);
+            $this->assertNull($feed->fresh()->associated_id);
+        }
+
+        $page->fillForm(['target' => 'account:'.$account->id, 'use_balance' => true])
+            ->callMountedAction()->assertHasNoActionErrors()->assertSee('Household savings');
+        $this->assertTrue($feed->fresh()->associated->is($account));
+        $this->assertEquals(125, $account->fresh()->balance);
+    }
+
+    #[Test]
+    public function balance_mapping_rejects_non_plaid_and_outside_household_feeds(): void
+    {
+        $outsideFeed = $this->linkedFeed(User::factory()->admin()->create(), ['kind' => 'account']);
+        $statement = Feed::factory()->for(User::amy())->create(['source' => 'file', 'kind' => 'account']);
+
+        foreach ([$outsideFeed, $statement] as $feed) {
+            Livewire::actingAs(User::erik())->test(Household::class)->assertDontSee('Map balance')
+                ->mountAction('mapBalance', ['feed' => $feed->id])->assertNotFound();
+            $this->assertNull($feed->fresh()->associated_id);
+        }
+    }
+
+    #[Test]
+    public function only_one_live_feed_can_publish_a_household_members_balance(): void
+    {
+        $member = User::amy();
+        $account = Account::factory()->for($member)->create(['balance' => 50]);
+        $source = $this->linkedFeed($member, ['kind' => 'account']);
+        $replacement = $this->linkedFeed($member, ['kind' => 'account', 'balance' => 300]);
+        $target = 'account:'.$account->id;
+        $page = Livewire::actingAs(User::erik())->test(Household::class)
+            ->mountAction('mapBalance', ['feed' => $source->id])
+            ->fillForm(['target' => $target])->fillForm(['use_balance' => true])
+            ->callMountedAction()->assertHasNoActionErrors();
+        $this->assertTrue($source->fresh()->use_balance);
+
+        $page->mountAction('mapBalance', ['feed' => $replacement->id])
+            ->fillForm(['target' => $target])->fillForm(['use_balance' => true])
+            ->callMountedAction()
+            ->assertNotified('Turn off the previous balance source first.');
+        $this->assertTrue($source->fresh()->use_balance);
+        $this->assertNull($replacement->fresh()->associated_id);
+        $this->assertEquals(125, $account->fresh()->balance);
+    }
+
+    #[Test]
+    public function a_sandbox_feed_can_be_mapped_without_publishing_a_balance(): void
+    {
+        $member = User::amy();
+        $card = Card::factory()->for($member)->create(['balance' => 50]);
+        $feed = $this->linkedFeed($member, ['kind' => 'card'], environment: 'sandbox');
+
+        Livewire::actingAs(User::erik())->test(Household::class)
+            ->mountAction('mapBalance', ['feed' => $feed->id])
+            ->fillForm(['target' => 'card:'.$card->id])
+            ->assertSchemaComponentExists('use_balance', checkComponentUsing: fn (Toggle $toggle): bool => $toggle->isDisabled())
+            ->fillForm(['use_balance' => true])
+            ->callMountedAction()->assertHasNoActionErrors()->assertNotified('Balance settings saved');
+
+        $this->assertTrue($feed->fresh()->associated->is($card));
+        $this->assertFalse($feed->fresh()->use_balance);
+        $this->assertEquals(50, $card->fresh()->balance);
     }
 
     #[Test]
@@ -184,5 +322,32 @@ class HouseholdTest extends TestCase
         return Transaction::factory()->for($feed, 'account')->create([
             'posted' => today()->subDays($daysAgo), 'amount' => $amount, 'description' => $description,
         ]);
+    }
+
+    private function linkedFeed(User $user, array $attributes, string $environment = 'production'): Feed
+    {
+        $connection = BankConnection::factory()->create([
+            'owner_id' => (string) $user->id, 'environment' => $environment, 'status' => 'synced',
+        ]);
+
+        return Feed::factory()->for($user)->for($connection, 'connection')->create($attributes + [
+            'source' => 'plaid', 'available_for_sync' => true, 'balance' => 125,
+        ]);
+    }
+
+    private function assertRendersAction(string $html, string $label, string $action, array $ids): void
+    {
+        $page = HTMLDocument::createFromString($html, LIBXML_NOERROR);
+        $buttons = collect(iterator_to_array($page->querySelectorAll('button')))
+            ->filter(fn ($button): bool => trim($button->textContent) === $label);
+        $this->assertNotEmpty($buttons);
+
+        foreach ($buttons as $button) {
+            $handler = $button->getAttribute('wire:click');
+            $this->assertStringStartsWith("mountAction('{$action}',", $handler);
+            foreach ($ids as $id) {
+                $this->assertStringContainsString($id, $handler);
+            }
+        }
     }
 }

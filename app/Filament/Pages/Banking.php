@@ -2,10 +2,8 @@
 
 namespace App\Filament\Pages;
 
-use App\Models\Account;
 use App\Models\BankConnection;
 use App\Models\Banking\BankFeedAccount as Feed;
-use App\Models\Card;
 use App\Models\User;
 use App\Services\Banking\BankLedger;
 use App\Services\Banking\PlaidClient;
@@ -216,15 +214,15 @@ class Banking extends Page
     {
         $owner = $this->owner();
         $client = app(PlaidClient::class);
-        $accounts = Account::forUser($owner)->where('currency', 'USD')->get()->mapWithKeys(fn (Account $account): array => ['account:'.$account->id => $account->name]);
-        $cards = Card::forUser($owner)->get()->mapWithKeys(fn (Card $card): array => ['card:'.$card->id => $card->name]);
+        $ledger = app(BankLedger::class);
 
         return [
             'configured' => $client->configured(), 'environment' => $client->environment(),
             'connections' => BankConnection::forUser($owner)->where('environment', $client->environment())
                 ->where(fn ($query) => $query->where('status', '!=', 'disconnected')->orWhere('health_action', 'stop_sync'))
                 ->with('ledgerFeeds')->orderBy('institution')->get(),
-            'targets' => ['account' => $accounts, 'card' => $cards], 'feeds' => $this->feeds(),
+            'targets' => ['account' => $ledger->mappingTargets($owner, 'account'), 'card' => $ledger->mappingTargets($owner, 'card')],
+            'feeds' => $this->feeds(),
             ...app(Reconciliation::class)->summary($owner),
         ];
     }
