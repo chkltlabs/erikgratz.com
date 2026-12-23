@@ -132,6 +132,14 @@ class Payment extends Model
         ]);
     }
 
+    public static function markScheduledPaymentsPaid(string $from, string $through): void
+    {
+        static::query()
+            ->whereBetween('paid_on', [$from, $through])
+            ->where('is_paid', false)
+            ->eachById(fn (Payment $payment): bool => $payment->updateOrFail(['is_paid' => true]));
+    }
+
     public function scopeForPaymentCheck(Builder $query): void
     {
         $query->whereNotNull('paid_on')->where(function ($due): void {
