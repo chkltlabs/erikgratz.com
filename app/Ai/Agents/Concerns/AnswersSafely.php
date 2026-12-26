@@ -16,6 +16,9 @@ trait AnswersSafely
         try {
             $response = $this->prompt($prompt);
         } catch (Throwable $e) {
+            if (isset($this->marker)) {
+                throw new AiProviderException;
+            }
             throw ProviderFailure::translate($e);
         }
 
