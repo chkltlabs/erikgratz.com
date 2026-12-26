@@ -11,7 +11,9 @@ use Chkltlabs\Decoy\Decision;
 use Chkltlabs\Decoy\Decoy;
 use Chkltlabs\Decoy\Events\ResponseExecuted;
 use Chkltlabs\Decoy\Signal;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Laravel\Nightwatch\Facades\Nightwatch;
 use Laravel\Telescope\Telescope;
 use Throwable;
@@ -27,7 +29,7 @@ final class SecurityMonitor
         $this->events = new WeakMap;
     }
 
-    public static function privateCall(callable $callback): mixed
+    public static function privateCall(#[\SensitiveParameter] callable $callback): mixed
     {
         $paused = Nightwatch::paused();
         Nightwatch::pause();
@@ -92,6 +94,7 @@ final class SecurityMonitor
         try {
             $alert = $signal->confirmed && ! $signal->test && filled(config('security.slack'));
             $row = SecurityEvent::create([
+                'detected_ms' => now()->getTimestampMs(),
                 'detector' => $signal->detector, 'surface' => $signal->surface, 'phase' => self::phase(),
                 'severity' => $decision->severity(), 'category' => $signal->category, 'subject' => $decision->subject,
                 'action' => $decision->action, 'synthetic' => $signal->test, 'version' => $signal->version,
@@ -103,23 +106,39 @@ final class SecurityMonitor
                 $this->metric($signal->surface, $decision->severity(), $signal->detector);
             }
             if ($alert) {
-                $key = 'decoy:alerts:'.$signal->detector.':'.$decision->subject;
-                if (! Cache::store(config('decoy.store'))->add($key, 1, 900)) {
-                    $row->update(['notification' => 'grouped']);
-
-                    return;
-                }
-                SendDecoyAlert::dispatch($row->id)->onConnection(config('security.queue'))->afterCommit();
+                DB::afterCommit(fn () => $this->queueAlert($row));
             }
         } catch (Throwable) {
-            if (isset($row) && $row->notification === 'pending') {
-                try {
-                    $row->update(['notification' => 'failed']);
-                } catch (Throwable) {
-                    error_log('Decoy delivery status unavailable');
-                }
-            }
             error_log('Decoy recording or notification unavailable');
+        }
+    }
+
+    private function queueAlert(SecurityEvent $row): void
+    {
+        try {
+            $lock = Cache::store(config('decoy.store'))->lock($row->alertKey(), 900, $row->id);
+            if (! $lock->get()) {
+                $row->update(['notification' => 'grouped']);
+
+                return;
+            }
+            Bus::dispatch((new SendDecoyAlert($row->id))->onConnection(config('security.queue')));
+        } catch (Throwable) {
+            $this->endDelivery($row, 'failed');
+        }
+    }
+
+    public function endDelivery(SecurityEvent $row, string $state): void
+    {
+        try {
+            Cache::store(config('decoy.store'))->restoreLock($row->alertKey(), $row->id)->release();
+        } catch (Throwable) {
+            error_log('Decoy alert cooldown unavailable');
+        }
+        try {
+            $row->update(['notification' => $state]);
+        } catch (Throwable) {
+            error_log('Decoy alert status unavailable');
         }
     }
 
@@ -129,7 +148,7 @@ final class SecurityMonitor
             if (isset($this->events[$decision])) {
                 $row = $this->events[$decision];
                 $row->update(['outcome' => $outcome]);
-                $this->metric($row->surface, 'response_ms', $row->detector, (int) $row->created_at->diffInMilliseconds(now()));
+                $this->metric($row->surface, 'response_ms', $row->detector, $row->elapsedMilliseconds());
                 $this->metric($row->surface, 'acted', $row->detector);
             }
             event(new ResponseExecuted($decision));
@@ -140,6 +159,7 @@ final class SecurityMonitor
 
     public function prune(): void
     {
+        DB::table('security_budget_counters')->where('expires_at', '<', now())->delete();
         SecurityEvent::where('created_at', '<', now()->subDays(90))->orWhere(fn ($query) => $query->where('synthetic', true)->where('created_at', '<', now()->subDays(7)))->delete();
         SecurityDailyMetric::where('day', '<', today()->subDays(365))->delete();
     }

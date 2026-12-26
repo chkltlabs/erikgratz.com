@@ -32,7 +32,7 @@ Route::get('/archive/status', function (SecurityMonitor $monitor) {
     return response('Archive unavailable.', 200, [
         'Content-Type' => 'text/plain', 'Cache-Control' => 'no-store, private', 'X-Robots-Tag' => 'noindex, nofollow',
     ]);
-})->middleware('throttle:10,1')->name('decoy.archive');
+})->middleware('throttle:decoy-archive')->name('decoy.archive');
 
 Volt::route('/home', 'page.home')->name('home');
 Volt::route('/work', 'page.work')->name('work');

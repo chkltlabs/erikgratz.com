@@ -6,6 +6,7 @@ namespace App\Filament\Pages;
 
 use App\Models\SecurityDailyMetric;
 use App\Models\SecurityEvent;
+use App\Services\Security\PrivateArtifact;
 use App\Services\Security\SecurityMonitor;
 use Chkltlabs\Decoy\Decoy;
 use Filament\Actions\Action;
@@ -101,6 +102,7 @@ class Security extends Page implements HasTable
         $reviewed = (clone $events)->whereIn('status', ['benign', 'confirmed'])->count();
         $benign = (clone $events)->where('status', 'benign')->count();
         $acted = $metrics->where('metric', 'acted')->sum('count');
+        $lastCheck = SecurityDailyMetric::query()->where('detector', 'self-test')->whereIn('metric', ['verified', 'failed'])->latest('updated_at')->latest('id')->first();
         $summary = [
             'New signals' => (clone $events)->where('status', 'new')->count(),
             'Active restrictions' => (clone $events)->where('restricted_until', '>', now())->distinct()->count('subject'),
@@ -112,13 +114,19 @@ class Security extends Page implements HasTable
             'Mean alert delay (14d)' => $sent ? round($metrics->where('metric', 'alert_ms')->sum('count') / $sent).' ms' : '—',
             'Mean response time (14d)' => $acted ? round($metrics->where('metric', 'response_ms')->sum('count') / $acted).' ms' : '—',
             'Pending alerts' => (clone $events)->where('notification', 'pending')->count(),
-            'Last marker check' => $metrics->where('metric', 'verified')->first()?->day ?? 'Unverified',
+            'Last marker check' => $lastCheck ? ucfirst($lastCheck->metric).' · '.$lastCheck->day : 'Unverified',
+            'Private identifier' => ! SecurityMonitor::enabled('artifact') ? 'Off' : (app(PrivateArtifact::class)->placed() ? 'Placed' : 'Missing'),
         ];
 
         return ['summary' => $summary, 'phase' => SecurityMonitor::enabled() ? SecurityMonitor::phase() : 'disabled',
             'enabled' => array_filter(['contact', 'fit', 'identity', 'artifact', 'public', 'notice', 'budget'], fn (string $name): bool => SecurityMonitor::enabled($name)),
             'days' => $metrics->groupBy('day'),
             'detectors' => $metrics->whereIn('metric', ['low', 'medium', 'high', 'verified', 'failed'])->groupBy('detector'),
-            'phases' => SecurityDailyMetric::query()->selectRaw('phase, metric, SUM(count) as total')->whereIn('metric', ['traffic', 'low', 'medium', 'high'])->groupBy('phase', 'metric')->get()->groupBy('phase')];
+            'phases' => SecurityDailyMetric::query()
+                ->whereIn('surface', ['contact', 'fit'])
+                ->where(fn (Builder $query) => $query->where('metric', 'traffic')->orWhere(fn (Builder $q) => $q->whereIn('detector', ['spatie', 'missing-fields', 'fit-marker'])->whereIn('metric', ['low', 'medium', 'high'])))
+                ->selectRaw('phase,surface,metric,SUM(count) as total')
+                ->groupBy('phase', 'surface', 'metric')->get()->groupBy(fn (SecurityDailyMetric $row): string => $row->surface.' · '.$row->phase),
+        ];
     }
 }

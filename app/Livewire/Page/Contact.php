@@ -13,6 +13,7 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Spatie\Honeypot\Http\Livewire\Concerns\HoneypotData;
+use Throwable;
 
 #[Layout('livewire.components.layouts.app', ['pageTitle' => self::TITLE])]
 class Contact extends Component
@@ -53,9 +54,13 @@ class Contact extends Component
         if (SecurityMonitor::enabled('contact')) {
             $decision = null;
             if (! $monitor->restricted()) {
-                $decision = $this->trap
-                    ? Decoy::detect('contact', $this->trap->toArray(), session()->getId())
-                    : $monitor->report(new Signal('missing-fields', 'form', 'contact'));
+                try {
+                    $decision = $this->trap
+                        ? Decoy::detect('contact', $this->trap->toArray(), session()->getId())
+                        : $monitor->report(new Signal('missing-fields', 'form', 'contact'));
+                } catch (Throwable) {
+                    error_log('Contact form detector unavailable');
+                }
             }
             if ($monitor->restricted() || $decision?->action === 'throttle') {
                 if ($decision) {
@@ -67,7 +72,7 @@ class Contact extends Component
             }
         }
         $key = 'contact:'.hash('sha256', request()->ip() ?? 'unknown');
-        if (! RateLimiter::attempt($key, 5, fn () => ContactModel::create($validated), 60)) {
+        if (! RateLimiter::attempt($key, 5, fn (): ContactModel => SecurityMonitor::privateCall(fn (): ContactModel => ContactModel::create($validated)), 60)) {
             $this->addError('message', 'Too many messages. Please wait a minute and try again.');
 
             return;

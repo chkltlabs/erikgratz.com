@@ -7,7 +7,7 @@
     "require": {
         "php": "^8.3",
         "bensampo/laravel-enum": "^6.11",
-        "chkltlabs/laravel-decoy": "^0.1.0",
+        "chkltlabs/laravel-decoy": "^0.1.1",
         "chkltlabs/laravel-plaid": "1.1.0",
         "chkltlabs/laravel-porthole": "^0.8.1",
         "filament/filament": "^4.0",

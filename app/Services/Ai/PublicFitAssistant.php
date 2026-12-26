@@ -94,21 +94,25 @@ class PublicFitAssistant
                 throw new UserSafeAiException($message);
             }
         }
-        [$session, $plainToken] = $this->resolvePublicSession($sessionToken, $visitorHash);
+        $plainToken = SecurityMonitor::privateCall(function () use ($sessionToken, $visitorHash, $userContent, $answer): string {
+            [$session, $plainToken] = $this->resolvePublicSession($sessionToken, $visitorHash);
 
-        $sequence = (int) $session->messages()->max('sequence');
-        AiSessionMessage::query()->create([
-            'session_id' => $session->id,
-            'role' => AiMessageRole::User,
-            'content' => $userContent,
-            'sequence' => $sequence + 1,
-        ]);
-        AiSessionMessage::query()->create([
-            'session_id' => $session->id,
-            'role' => AiMessageRole::Assistant,
-            'content' => $answer,
-            'sequence' => $sequence + 2,
-        ]);
+            $sequence = (int) $session->messages()->max('sequence');
+            AiSessionMessage::query()->create([
+                'session_id' => $session->id,
+                'role' => AiMessageRole::User,
+                'content' => $userContent,
+                'sequence' => $sequence + 1,
+            ]);
+            AiSessionMessage::query()->create([
+                'session_id' => $session->id,
+                'role' => AiMessageRole::Assistant,
+                'content' => $answer,
+                'sequence' => $sequence + 2,
+            ]);
+
+            return $plainToken;
+        });
 
         return [
             'answer' => $answer,

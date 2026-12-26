@@ -19,7 +19,7 @@
 
     {{ $this->table }}
 
-    <x-filament::section heading="Detector activity" description="Last 14 days. A quiet detector may still need verification.">
+    <x-filament::section heading="Detector activity" description="Last 14 days. The private identifier detects attempted use at login. Direct file reads require host monitoring.">
         @forelse ($detectors as $detector => $checks)
             <p>{{ $detector }} · {{ $checks->sum('count') }} observations · last seen {{ $checks->first()->day }}</p>
         @empty
@@ -36,7 +36,7 @@
             <p>No activity recorded yet.</p>
         @endforelse
     </x-filament::section>
-    <x-filament::section heading="Deterrence experiment" description="Observed signals per 1,000 eligible requests. Changes in traffic and detector coverage affect comparisons.">
+    <x-filament::section heading="Deterrence experiment" description="Form signals and Fit disclosures per 1,000 requests on each surface. Only compare phases with matching detector coverage.">
         @forelse($phases as $name => $rows)
             @php($requests = $rows->where('metric','traffic')->sum('total'))
             @php($signals = $rows->where('metric','!=','traffic')->sum('total'))

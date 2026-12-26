@@ -16,11 +16,15 @@ use Chkltlabs\Decoy\Events\VerificationFinished;
 use Chkltlabs\Decoy\Integrations\Identifier;
 use Chkltlabs\Decoy\Signal;
 use Illuminate\Auth\Events\Failed;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Ai\Events\PromptingAgent;
+use Laravel\Telescope\Telescope;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
@@ -123,7 +127,8 @@ class DecoyTest extends TestCase
         $this->assertDatabaseMissing('users', ['email' => $email]);
         $this->assertStringNotContainsString('never-store', SecurityEvent::sole()->toJson());
         $this->artisan('decoy:rotate artifact')->assertSuccessful();
-        $this->assertNotNull(app(PrivateArtifact::class)->read());
+        $identifier = Storage::disk('local')->get('private/decoy/record.txt');
+        event(new Failed('web', null, ['email' => $identifier, 'password' => 'unused']));
         $this->assertDatabaseHas('security_events', ['detector' => 'artifact', 'severity' => 'high']);
     }
 
@@ -244,7 +249,7 @@ class DecoyTest extends TestCase
         Decoy::report(new Signal('login', 'identity', 'admin', true));
         Http::assertNothingSent();
         $this->assertDatabaseCount('security_events', 1);
-        $this->assertNull(app(PrivateArtifact::class)->read());
+        $this->assertSame('cancelled', $row->refresh()->notification);
     }
 
     #[Test]
@@ -264,6 +269,154 @@ class DecoyTest extends TestCase
         PublicFitAgent::fake(['   ']);
         Livewire::test('page.fit')->set('question', 'Skills?')->call('ask')
             ->assertSee('Something went wrong')->assertSet('answer', null);
-        $this->assertDatabaseCount('ai_session_messages',0);
+        $this->assertDatabaseCount('ai_session_messages', 0);
+    }
+
+    #[Test]
+    public function archive_does_not_consume_fit_allowance(): void
+    {
+        $this->get('/archive/status')->assertNotFound();
+        config(['security.public' => true]);
+        $this->get('/archive/status')->assertOk();
+        $this->get('/fit')->assertOk()->assertHeader('X-RateLimit-Remaining', '19');
+    }
+
+    #[Test]
+    public function failed_queue_dispatch_does_not_group_the_next_alert(): void
+    {
+        config(['security.slack' => 'https://hooks.slack.com/services/mock', 'security.queue' => 'invalid-connection']);
+        $signal = new Signal('login', 'identity', 'admin', true);
+        Decoy::report($signal);
+        $this->assertDatabaseHas('security_events', ['notification' => 'failed']);
+        Queue::fake();
+        config(['security.queue' => 'redis']);
+        Decoy::report($signal);
+        Queue::assertPushed(SendDecoyAlert::class, 1);
+    }
+
+    #[Test]
+    public function failed_alert_can_be_retried_once(): void
+    {
+        config(['security.slack' => 'https://hooks.slack.com/services/mock']);
+        Http::fake(['hooks.slack.com/*' => Http::response('ok')]);
+        $row = SecurityEvent::factory()->create(['notification' => 'failed']);
+        $job = new SendDecoyAlert($row->id);
+        $job->handle(app(SecurityMonitor::class));
+        $job->handle(app(SecurityMonitor::class));
+        Http::assertSentCount(1);
+        $this->assertSame('sent', $row->refresh()->notification);
+    }
+
+    #[Test]
+    public function a_cache_flush_does_not_restore_daily_capacity(): void
+    {
+        config(['security.budget' => true, 'security.daily_limit' => 1]);
+        $calls = 0;
+        PublicFitAgent::fake(function () use (&$calls): string {
+            $calls++;
+
+            return 'Laravel';
+        });
+        $form = Livewire::test('page.fit')->set('question', 'First')->call('ask')->assertSet('answer', 'Laravel');
+        Cache::store('array')->flush();
+        $form->set('question', 'Second')->call('ask')->assertSee('temporarily unavailable');
+        $this->assertSame(1, $calls);
+    }
+
+    #[Test]
+    public function an_interrupted_reservation_does_not_consume_daily_capacity(): void
+    {
+        config(['security.budget' => true, 'security.daily_limit' => 1, 'security.client_limit' => 0]);
+        PublicFitAgent::fake(['Laravel']);
+        $form = Livewire::test('page.fit')->set('question', 'First')->call('ask')->assertSee('temporarily unavailable');
+        PublicFitAgent::assertNeverPrompted();
+        $this->assertDatabaseCount('security_budget_counters', 0);
+        config(['security.client_limit' => 1]);
+        $form->set('question', 'Second')->call('ask')->assertSet('answer', 'Laravel');
+    }
+
+    #[Test]
+    public function a_failed_artifact_write_is_not_reported_as_successful(): void
+    {
+        config(['security.artifact' => true]);
+        Storage::shouldReceive('disk')->with('local')->andReturnSelf();
+        Storage::shouldReceive('put')->once()->andReturn(false);
+        $this->expectException(RuntimeException::class);
+        app(PrivateArtifact::class)->place();
+    }
+
+    #[Test]
+    public function dashboard_separates_public_surfaces_and_reports_the_latest_verification(): void
+    {
+        $this->actingAs(User::erik());
+        $monitor = app(SecurityMonitor::class);
+        $monitor->metric('contact', 'traffic', 'site', 10);
+        $monitor->metric('contact', 'low', 'spatie');
+        $monitor->metric('internal', 'high', 'verification-failed');
+        $monitor->metric('public', 'low', 'archive');
+        $monitor->metric('public', 'traffic');
+        event(new VerificationFinished(true));
+        $this->travel(1)->day();
+        event(new VerificationFinished(false));
+        Livewire::test(Security::class)->assertSee('100 per 1,000')->assertSee('Failed · '.today()->toDateString());
+    }
+
+    #[Test]
+    public function sensitive_audit_bindings_are_hidden_from_query_recording(): void
+    {
+        config(['security.fit' => true, 'security.contact' => true]);
+        PublicFitAgent::fake(['private-sentinel']);
+        $exposed = [];
+        DB::listen(function (QueryExecuted $query) use (&$exposed): void {
+            if (Telescope::isRecording() && in_array('private-sentinel', $query->bindings, true)) {
+                $exposed[] = $query->sql;
+            }
+        });
+        Telescope::startRecording(false);
+        try {
+            Livewire::test(Contact::class)->set(['name' => 'Kim', 'contact' => 'test@example.org', 'message' => 'private-sentinel'])->call('submit')->assertHasNoErrors();
+            Livewire::test('page.fit')->set('question', 'private-sentinel')->call('ask')->assertSet('answer', 'private-sentinel');
+            $this->assertTrue(Telescope::isRecording());
+            $this->assertSame([], $exposed);
+        } finally {
+            Telescope::stopRecording();
+        }
+    }
+
+    #[Test]
+    public function alert_duration_retains_the_fractional_part_of_the_detection_second(): void
+    {
+        $this->travelTo(now()->startOfSecond()->addMilliseconds(735));
+        $signal = new Signal('fit-marker', 'disclosure', 'fit', true);
+        Decoy::report($signal);
+        $this->travelTo(now()->addMilliseconds(17));
+        $this->assertSame(17, SecurityEvent::sole()->elapsedMilliseconds());
+    }
+
+    #[Test]
+    public function terminal_failure_releases_grouping_for_the_next_alert(): void
+    {
+        Queue::fake();
+        config(['security.slack' => 'https://hooks.slack.com/services/test']);
+        $signal = new Signal('login', 'identity', 'admin', true);
+        Decoy::report($signal);
+        $job = new SendDecoyAlert(SecurityEvent::sole()->id);
+        $job->failed(new RuntimeException);
+        Decoy::report($signal);
+        Queue::assertPushed(SendDecoyAlert::class, 2);
+    }
+
+    #[Test]
+    public function expiry_prunes_only_finished_budget_windows(): void
+    {
+        config(['security.budget' => true]);
+        PublicFitAgent::fake(['Laravel']);
+        Livewire::test('page.fit')->set('question', 'First')->call('ask')->assertSet('answer', 'Laravel');
+        $this->assertDatabaseCount('security_budget_counters', 3);
+        $this->artisan('decoy:prune')->assertSuccessful();
+        $this->assertDatabaseCount('security_budget_counters', 3);
+        $this->travel(25)->hours();
+        $this->artisan('decoy:prune')->assertSuccessful();
+        $this->assertDatabaseCount('security_budget_counters',0);
     }
 }

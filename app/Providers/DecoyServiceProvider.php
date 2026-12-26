@@ -48,8 +48,13 @@ final class DecoyServiceProvider extends ServiceProvider
         });
         Event::listen(Failed::class, function (Failed $event): void {
             $email = $event->credentials['email'] ?? null;
-            if (SecurityMonitor::enabled('identity') && is_string($email) && $event->user === null) {
-                Decoy::detect('login', strtolower(trim($email)));
+            if (! is_string($email) || $event->user !== null || ! SecurityMonitor::enabled()) {
+                return;
+            }
+            $email = strtolower(trim($email));
+            app(PrivateArtifact::class)->observe($email);
+            if (SecurityMonitor::enabled('identity')) {
+                Decoy::detect('login', $email);
             }
         });
         Event::listen(AgentPrompted::class, function (AgentPrompted $event) use ($monitor): void {

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "dc69bd69ffccfeaf813d3584e97ff1b3",
+    "content-hash": "7e3409015455feb8b99a7e0115a83213",
     "packages": [
         {
             "name": "anourvalar/eloquent-serialize",
@@ -764,16 +764,16 @@
         },
         {
             "name": "chkltlabs/laravel-decoy",
-            "version": "v0.1.0",
+            "version": "v0.1.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/chkltlabs/laravel-decoy.git",
-                "reference": "fa229b82806873e8695352f488341330c3d4557f"
+                "reference": "31bec80ad5bd70d70ae90e665b3fac3043935b26"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/chkltlabs/laravel-decoy/zipball/fa229b82806873e8695352f488341330c3d4557f",
-                "reference": "fa229b82806873e8695352f488341330c3d4557f",
+                "url": "https://api.github.com/repos/chkltlabs/laravel-decoy/zipball/31bec80ad5bd70d70ae90e665b3fac3043935b26",
+                "reference": "31bec80ad5bd70d70ae90e665b3fac3043935b26",
                 "shasum": ""
             },
             "require": {
@@ -786,6 +786,9 @@
                 "laravel/pint": "^1.20",
                 "orchestra/testbench": "^9.0|^10.0|^11.0",
                 "phpunit/phpunit": "^11.0|^12.0|^13.0"
+            },
+            "suggest": {
+                "spatie/laravel-honeypot": "Install ^4.7.3 to use the optional SpatieForm detector."
             },
             "type": "library",
             "extra": {
@@ -810,10 +813,10 @@
             ],
             "description": "Application-level deception and AI security for Laravel",
             "support": {
-                "source": "https://github.com/chkltlabs/laravel-decoy/tree/v0.1.0",
+                "source": "https://github.com/chkltlabs/laravel-decoy/tree/v0.1.1",
                 "issues": "https://github.com/chkltlabs/laravel-decoy/issues"
             },
-            "time": "2026-12-26T10:13:38+00:00"
+            "time": "2026-12-26T10:31:52+00:00"
         },
         {
             "name": "chkltlabs/laravel-plaid",

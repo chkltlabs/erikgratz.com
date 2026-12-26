@@ -10,6 +10,7 @@ use App\Services\Security\SecurityMonitor;
 use Chkltlabs\Decoy\Signal;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Console\Kernel as ConsoleKernel;
+use Illuminate\Support\Facades\Log;
 
 class Kernel extends ConsoleKernel
 {
@@ -33,9 +34,12 @@ class Kernel extends ConsoleKernel
         $schedule->command('decoy:verify')->dailyAt('06:00')->when(fn (): bool => config('security.enabled'));
         $schedule->call(function (): void {
             if (now()->addDays(30)->gte(config('security.expires'))) {
-                app(SecurityMonitor::class)->report(new Signal('disclosure-expiry', 'health', 'internal', true));
+                Log::channel('daily')->warning('Renew the security.txt expiration date within 30 days.');
+                if (SecurityMonitor::enabled()) {
+                    app(SecurityMonitor::class)->report(new Signal('disclosure-expiry', 'health', 'internal', true));
+                }
             }
-        })->daily()->when(fn (): bool => config('security.enabled'));
+        })->daily();
         $schedule->command('cache:prune-stale-tags')->hourly();
         $schedule->command('telescope:prune')->daily();
         $schedule->command('horizon:snapshot')->everyFiveMinutes();

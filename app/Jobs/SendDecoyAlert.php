@@ -27,7 +27,12 @@ final class SendDecoyAlert implements ShouldQueue
     public function handle(SecurityMonitor $monitor): void
     {
         $row = SecurityEvent::find($this->eventId);
-        if (! $row || $row->notification !== 'pending' || ! SecurityMonitor::enabled('slack')) {
+        if (! $row || ! in_array($row->notification, ['pending', 'failed'], true)) {
+            return;
+        }
+        if (! SecurityMonitor::enabled('slack')) {
+            $monitor->endDelivery($row, 'cancelled');
+
             return;
         }
         $url = config('security.slack');
@@ -46,12 +51,15 @@ final class SendDecoyAlert implements ShouldQueue
             throw new RuntimeException('Security alert delivery failed');
         }
         $row->update(['notification' => 'sent']);
-        $monitor->metric($row->surface, 'alert_ms', $row->detector, (int) $row->created_at->diffInMilliseconds(now()));
+        $monitor->metric($row->surface, 'alert_ms', $row->detector, $row->elapsedMilliseconds());
         $monitor->metric($row->surface, 'sent', $row->detector);
     }
 
     public function failed(?Throwable $exception): void
     {
-        SecurityEvent::whereKey($this->eventId)->update(['notification' => 'failed']);
+        $row = SecurityEvent::find($this->eventId);
+        if ($row && $row->notification === 'pending') {
+            app(SecurityMonitor::class)->endDelivery($row, 'failed');
+        }
     }
 }
