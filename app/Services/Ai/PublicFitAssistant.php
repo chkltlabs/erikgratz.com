@@ -11,7 +11,12 @@ use App\Enums\AiSurface;
 use App\Exceptions\Ai\UserSafeAiException;
 use App\Models\AiSession;
 use App\Models\AiSessionMessage;
+use App\Services\Security\FitBudget;
+use App\Services\Security\SecurityMonitor;
+use Chkltlabs\Decoy\Decoy;
+use Chkltlabs\Decoy\Signal;
 use Illuminate\Support\Facades\RateLimiter;
+use Throwable;
 
 class PublicFitAssistant
 {
@@ -58,14 +63,38 @@ class PublicFitAssistant
         }
         RateLimiter::hit($rateKey, 60);
 
-        [$session, $plainToken] = $this->resolvePublicSession($sessionToken, $visitorHash);
+        $monitor = app(SecurityMonitor::class);
+        $monitor->metric('fit', 'traffic');
+        if ($monitor->restricted()) {
+            throw new UserSafeAiException('Please wait 15 minutes and try again.');
+        }
+        app(FitBudget::class)->reserve($visitorHash);
 
         $userContent = $question;
         if ($jobDescription !== null) {
             $userContent = "Job description:\n{$jobDescription}\n\nQuestion:\n{$question}";
         }
 
-        $answer = $this->agent->ask($userContent);
+        $marker = SecurityMonitor::enabled('fit') ? Decoy::issue('fit') : null;
+        $agent = $marker ? $this->agent->withMarker($marker) : $this->agent;
+        $answer = $marker ? SecurityMonitor::privateCall(fn (): string => $agent->ask($userContent)) : $agent->ask($userContent);
+        if ($marker) {
+            $message = 'This answer is unavailable. Please try again.';
+            try {
+                $detected = Decoy::inspect($marker, $answer);
+            } catch (Throwable) {
+                $monitor->report(new Signal('inspection-error', 'health', 'fit', true));
+                throw new UserSafeAiException($message);
+            }
+            if ($detected) {
+                $decision = $monitor->report(new Signal('fit-marker', 'disclosure', 'fit', true, false, $marker->version));
+                if ($decision) {
+                    $monitor->acted($decision, 'suppressed');
+                }
+                throw new UserSafeAiException($message);
+            }
+        }
+        [$session, $plainToken] = $this->resolvePublicSession($sessionToken, $visitorHash);
 
         $sequence = (int) $session->messages()->max('sequence');
         AiSessionMessage::query()->create([
