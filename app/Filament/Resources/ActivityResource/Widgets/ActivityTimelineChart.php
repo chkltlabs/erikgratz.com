@@ -422,11 +422,11 @@ class ActivityTimelineChart extends ApexChartWidget
             ],
             'xaxis' => [
                 'type' => 'datetime',
-                'labels' => [
-                    'style' => [
-                        'fontFamily' => 'inherit',
-                    ],
-                ],
+                'labels' => ['show' => false],
+                'axisTicks' => ['show' => false],
+            ],
+            'grid' => [
+                'padding' => ['bottom' => 38, 'right' => 28, 'left' => 16],
             ],
             'yaxis' => [
                 'labels' => [
@@ -455,14 +455,72 @@ class ActivityTimelineChart extends ApexChartWidget
         return RawJs::make(<<<'JS'
         {
             chart: {
-                events: {
-                      dataPointSelection: function (event, chartContext, config) {
-                        let dpIndex = config.dataPointIndex;
-                        let sIndex = config.seriesIndex;
-                        let clickedEl = config.w.globals.initialSeries[sIndex].data[dpIndex];
-                        window.open(clickedEl.link,'_self');
-                      }
-                }
+                events: (() => {
+                    function drawCalendar(chart, { globals, config }) {
+                        // A horizontal range bar stores its date bounds on the value axis.
+                        const { minY, maxY, gridWidth } = globals;
+                        if (!globals.dataPoints || gridWidth <= 0 || !(maxY > minY)) return;
+
+                        const day = 86400000;
+                        const dayWidth = gridWidth * day / (maxY - minY);
+                        const labelWidth = 46;
+                        const showWeeks = dayWidth * 7 >= labelWidth;
+                        const showDays = dayWidth >= labelWidth;
+                        const monthWidth = dayWidth * 28;
+                        const monthRows = monthWidth < 18 ? 3 : monthWidth < 38 ? 2 : 1;
+                        const format = new Intl.DateTimeFormat('en-US', {
+                            month: 'short', day: 'numeric', timeZone: 'UTC',
+                        });
+
+                        const date = new Date(Math.ceil(minY / day) * day);
+                        if (!showWeeks && date.getUTCDate() !== 1) {
+                            date.setUTCMonth(date.getUTCMonth() + 1, 1);
+                        }
+                        while (date <= maxY) {
+                            const first = date.getUTCDate() === 1;
+                            const sunday = showWeeks && date.getUTCDay() === 0;
+                            if (first || sunday || showDays) {
+                                const month = date.getUTCMonth();
+                                let text = monthRows === 3 ? (month + 1) + '/1' : format.format(date);
+                                if (sunday) {
+                                    text = first ? 'Sun ' + text : 'Sun ' + date.getUTCDate();
+                                } else if (first && month === 0 && monthWidth * monthRows >= 42 && monthRows < 3) {
+                                    text += ' ’' + String(date.getUTCFullYear()).slice(-2);
+                                }
+
+                                const row = first ? month % monthRows : 1;
+                                chart.addXaxisAnnotation({
+                                    x: date.getTime(),
+                                    borderColor: sunday ? 'rgba(148, 163, 184, 0.65)' : 'transparent',
+                                    strokeDashArray: 4,
+                                    label: {
+                                        text, position: 'bottom', orientation: 'horizontal',
+                                        offsetY: monthRows === 3 ? 14 + row * 14 : 18 + row * 17,
+                                        borderWidth: 0,
+                                        style: {
+                                            background: 'transparent', color: config.chart.foreColor,
+                                            fontWeight: first ? 600 : 400, fontSize: '11px',
+                                        },
+                                    },
+                                }, false);
+                            }
+                            if (showWeeks) {
+                                date.setUTCDate(date.getUTCDate() + 1);
+                            } else {
+                                date.setUTCMonth(date.getUTCMonth() + 1);
+                            }
+                        }
+                    }
+
+                    return {
+                        mounted: drawCalendar,
+                        updated: drawCalendar,
+                        dataPointSelection: function (event, chartContext, config) {
+                            const clickedEl = config.w.globals.initialSeries[config.seriesIndex].data[config.dataPointIndex];
+                            window.open(clickedEl.link, '_self');
+                        },
+                    };
+                })()
             },
             dataLabels: {
                 enabled: true,
