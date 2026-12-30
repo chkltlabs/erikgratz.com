@@ -2,13 +2,17 @@
 
 namespace Tests\Feature\Filament;
 
+use App\Enums\CurrencyCode;
 use App\Filament\Resources\ActivityResource;
 use App\Filament\Resources\SpendResource;
 use App\Models\Activity;
+use App\Models\Payment;
 use App\Models\Spend;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class ActivityResourceTest extends TestCase
@@ -179,6 +183,39 @@ class ActivityResourceTest extends TestCase
 
         Livewire::test(SpendResource\Pages\ListSpends::class)
             ->assertCanSeeTableRecords($model);
+    }
+
+    #[Test]
+    public function trip_spend_summary_nets_the_displayed_usd_amounts_for_matching_rows(): void
+    {
+        $this->travelTo('2026-12-30 12:00:00');
+        Http::preventStrayRequests();
+        Http::fake([
+            'api.frankfurter.dev/v1/2026-12-30*' => Http::response(['rates' => ['MYR' => 4]]),
+        ]);
+        $trip = Activity::factory()->withoutAfterCreating()->create();
+        $hotel = Spend::factory()->noPayments()->for($trip)->create(['name' => 'Hotel']);
+        $refund = Spend::factory()->noPayments()->for($trip)->create(['name' => 'Refund', 'is_income' => true]);
+        Payment::factory()->for($hotel, 'spend')->create(['amount' => 800, 'is_paid' => true]);
+        $unpaidMyr = Payment::factory()->state([
+            'currency' => CurrencyCode::MYR,
+            'is_paid' => false,
+            'paid_on' => '2027-01-15',
+        ]);
+        $unpaidMyr->count(2)->for($hotel, 'spend')->create(['amount' => 100.02]);
+        $unpaidMyr->for($refund, 'spend')->create(['amount' => 20]);
+        Payment::factory()->for(Spend::factory()->bare()->noPayments(), 'spend')->create(['amount' => 99]);
+
+        Livewire::test(ActivityResource\RelationManagers\SpendsRelationManager::class, [
+            'ownerRecord' => $trip,
+            'pageClass' => ActivityResource\Pages\EditActivity::class,
+        ])
+            ->assertTableColumnFormattedStateSet('amount', '$850.02', $hotel)
+            ->assertTableColumnFormattedStateSet('amount', '$5.00', $refund)
+            ->assertTableColumnSummarySet('amount', 'net_spend', 845.02)
+            ->assertSee('$845.02')
+            ->searchTable('Refund')
+            ->assertTableColumnSummarySet('amount', 'net_spend', -5);
     }
 
     public function test_spend_can_create()
