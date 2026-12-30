@@ -10,6 +10,7 @@ use Carbon\Carbon;
 use Filament\Schemas\Schema;
 use Filament\Support\RawJs;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Process;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
 use ReflectionMethod;
@@ -262,6 +263,46 @@ class ActivityTimelineChartTest extends TestCase
         $this->assertEquals(3000, $formatted[0]['amount']);
         $this->assertIsNumeric($formatted[0]['y'][0]);
         $this->assertIsNumeric($formatted[0]['y'][1]);
+    }
+
+    #[Test]
+    public function calendar_keeps_month_starts_and_draws_lines_only_for_visible_sundays(): void
+    {
+        $widget = app(ActivityTimelineChart::class);
+        $options = (new ReflectionMethod($widget, 'extraJsOptions'))->invoke($widget);
+
+        $result = Process::env(['TZ' => 'America/New_York'])->input(<<<JS
+            const { mounted, updated } = ($options).chart.events;
+            function render(draw, start, end) {
+                const labels = [];
+                const lines = [];
+                const chart = {
+                    addXaxisAnnotation({ x, label, borderColor }, persist = true) {
+                        if (persist) throw new Error('Calendar annotations must not persist across zooms');
+                        labels.push(label.text);
+                        if (borderColor !== 'transparent') lines.push(new Date(x).toISOString().slice(0, 10));
+                    },
+                };
+                draw(chart, {
+                    globals: { minY: Date.parse(start), maxY: Date.parse(end), gridWidth: 320, dataPoints: 1 },
+                    config: { chart: { foreColor: '#fff' } },
+                });
+                return { labels, lines };
+            }
+            console.log(JSON.stringify({
+                overview: render(mounted, '2026-01-29', '2026-04-06'),
+                weekly: render(updated, '2026-02-26T12:00Z', '2026-04-06'),
+                daily: render(updated, '2026-03-28T12:00Z', '2026-04-02'),
+            }));
+            JS)->run(['node'])->throw();
+
+        $axis = json_decode($result->output(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(['Feb 1', 'Mar 1', 'Apr 1'], $axis['overview']['labels']);
+        $this->assertSame([], $axis['overview']['lines']);
+        $this->assertSame(['Sun Mar 1', 'Sun 8', 'Sun 15', 'Sun 22', 'Sun 29', 'Apr 1', 'Sun 5'], $axis['weekly']['labels']);
+        $this->assertSame(['2026-03-01', '2026-03-08', '2026-03-15', '2026-03-22', '2026-03-29', '2026-04-05'], $axis['weekly']['lines']);
+        $this->assertSame(['Sun 29', 'Mar 30', 'Mar 31', 'Apr 1', 'Apr 2'], $axis['daily']['labels']);
+        $this->assertSame(['2026-03-29'], $axis['daily']['lines']);
     }
 
     #[Test]
