@@ -4,6 +4,7 @@ namespace Tests\Feature\Filament;
 
 use App\Enums\CurrencyCode;
 use App\Filament\Resources\ActivityResource;
+use App\Filament\Resources\ActivityResource\Widgets\ActivityTimelineChart;
 use App\Filament\Resources\SpendResource;
 use App\Models\Activity;
 use App\Models\Payment;
@@ -186,7 +187,7 @@ class ActivityResourceTest extends TestCase
     }
 
     #[Test]
-    public function trip_spend_summary_nets_usd_and_three_foreign_currencies_for_matching_rows(): void
+    public function trip_summary_timeline_and_activity_list_share_totals_for_usd_and_three_foreign_currencies(): void
     {
         $this->travelTo('2026-12-30 12:00:00');
         Http::preventStrayRequests();
@@ -195,7 +196,11 @@ class ActivityResourceTest extends TestCase
                 'rates' => ['MYR' => 4, 'EUR' => 0.8, 'CAD' => 1.25],
             ]),
         ]);
-        $trip = Activity::factory()->withoutAfterCreating()->create();
+        $trip = Activity::factory()->withoutAfterCreating()->create([
+            'name' => 'Winter Trip',
+            'start_date' => '2026-12-30',
+            'end_date' => '2027-01-08',
+        ]);
         $spends = Spend::factory()->noPayments()->for($trip);
         $hotel = $spends->create(['name' => 'Hotel']);
         $train = $spends->create(['name' => 'Train']);
@@ -224,6 +229,19 @@ class ActivityResourceTest extends TestCase
             ->assertSee('$985.02')
             ->searchTable('Refund')
             ->assertTableColumnSummarySet('amount', 'net_spend', -5);
+
+        $series = Livewire::test(ActivityTimelineChart::class)->assertSuccessful()->get('options.series');
+        foreach (['Paid', 'Unpaid'] as $name) {
+            $segment = collect($series)->sole('name', $name);
+            $tooltip = collect($segment['data'])->sole('name', $trip->name);
+            $this->assertSame(800.0, $tooltip['paid']);
+            $this->assertSame(190.02, $tooltip['unpaid']);
+            $this->assertSame(985.02, $tooltip['total_spend']);
+        }
+
+        Livewire::test(ActivityResource\Pages\ListActivities::class)
+            ->assertTableColumnFormattedStateSet('total_spend', '$985.02', $trip)
+            ->assertTableColumnFormattedStateSet('normalized_total_spend', '$98.50', $trip);
     }
 
     public function test_spend_can_create()
