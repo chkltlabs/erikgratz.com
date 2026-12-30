@@ -171,7 +171,7 @@ class ActivityResource extends Resource
             TextColumn::make('end_date')
                 ->date(),
         ])
-            ->defaultPaginationPageOption('all')
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('spends.payments'))
             ->persistSortInSession()
             ->defaultPaginationPageOption('all')
             ->defaultSort('start_date')

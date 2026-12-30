@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\TravelMethod;
 use App\Models\Banking\BankTransaction;
 use App\Models\Traits\GetsDumped;
+use App\Services\Currency\SpendTotals;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -41,7 +42,7 @@ class Activity extends Model
         return $this->latitude !== null && $this->longitude !== null;
     }
 
-    public function spends()
+    public function spends(): HasMany
     {
         return $this->hasMany(Spend::class);
     }
@@ -65,14 +66,14 @@ class Activity extends Model
         );
     }
 
+    protected function spendTotals(): Attribute
+    {
+        return Attribute::get(fn (): SpendTotals => SpendTotals::inUsd($this->spends->loadMissing('payments')));
+    }
+
     public function totalSpend(): Attribute
     {
-        return Attribute::make(
-            get: fn () => $this->spends()->whereIsIncome(false)
-                ->joinRelation('payments')->sum('amount')
-                - $this->spends()->whereIsIncome(true)
-                    ->joinRelation('payments')->sum('amount')
-        );
+        return Attribute::get(fn (): float => $this->spend_totals->net);
     }
 
     /**
@@ -126,7 +127,7 @@ class Activity extends Model
         if ($this->total_spend == 0) {
             return $percentages;
         }
-        foreach ($this->spends()->whereIsIncome(false)->get() as $spend) {
+        foreach ($this->spends->where('is_income', false) as $spend) {
             $perc = (float) ($spend->amount / $this->total_spend) * 100;
             $type = $spend->$typeCol->value;
             if (! isset($percentages[$type])) {
@@ -164,22 +165,12 @@ class Activity extends Model
 
     public function paid(): Attribute
     {
-        return Attribute::make(
-            get: fn () => $this->spends()->whereIsIncome(false)
-                ->joinRelation('payments')
-                ->where('payments.is_paid', true)
-                ->sum('amount')
-        );
+        return Attribute::get(fn (): float => $this->spend_totals->paid);
     }
 
     public function unpaid(): Attribute
     {
-        return Attribute::make(
-            get: fn () => $this->spends()->whereIsIncome(false)
-                ->joinRelation('payments')
-                ->where('payments.is_paid', false)
-                ->sum('amount')
-        );
+        return Attribute::get(fn (): float => $this->spend_totals->unpaid);
     }
 
     public function getDailyChartData(): array

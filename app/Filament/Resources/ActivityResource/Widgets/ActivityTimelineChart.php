@@ -357,7 +357,8 @@ class ActivityTimelineChart extends ApexChartWidget
     {
         [$paid, $unpaid] = self::splitPaidUnpaid(self::setX(
             self::formatForDataArray(
-                Activity::all()->filter(fn ($act) => ! $act->archived)->values(),
+                Activity::all()->reject(fn (Activity $activity): bool => $activity->archived)
+                    ->load('spends.payments'),
             ),
         ));
         $openCards = $this->openSubCards();

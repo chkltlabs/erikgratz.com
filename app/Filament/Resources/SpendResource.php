@@ -9,6 +9,7 @@ use App\Filament\Resources\SpendResource\Pages\EditSpend;
 use App\Filament\Resources\SpendResource\Pages\ListSpends;
 use App\Filament\Resources\SpendResource\RelationManagers\TransactionsRelationManager as SpendTransactionsRelationManager;
 use App\Models\Spend;
+use App\Services\Currency\SpendTotals;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
@@ -104,14 +105,12 @@ class SpendResource extends Resource
                 ->action(EditAction::make())
                 ->summarize(Summarizer::make('net_spend')
                     ->money('USD')
-                    ->using(fn (Builder $query): float => round(
+                    ->using(fn (Builder $query): float => SpendTotals::inUsd(
                         Spend::query()->setQuery($query)
                             ->select('id', 'is_income')
                             ->with('payments')
-                            ->lazyById()
-                            ->sum(fn (Spend $spend): float => $spend->is_income ? -$spend->amount : $spend->amount),
-                        2,
-                    ))
+                            ->lazyById(),
+                    )->net)
                 ),
             TextColumn::make('type')
                 ->action(EditAction::make()),
