@@ -102,24 +102,16 @@ class SpendResource extends Resource
                 ->money('USD')
                 ->color(fn (Model $record) => $record->is_income ? 'success' : 'danger')
                 ->action(EditAction::make())
-                ->summarize(Summarizer::make()
+                ->summarize(Summarizer::make('net_spend')
                     ->money('USD')
-                    ->using(
-                        function (Builder $query) {
-                            $copy = $query->clone();
-
-                            return $query
-                                ->where('spends.is_income', false)
-                                ->where('payments.spend_type', getMorphAliasForClass(Spend::class))
-                                ->join('payments', 'spends.id', 'payments.spend_id')
-                                ->sum('payments.amount')
-                                - $copy
-                                    ->where('spends.is_income', true)
-                                    ->where('payments.spend_type', getMorphAliasForClass(Spend::class))
-                                    ->join('payments', 'spends.id', 'payments.spend_id')
-                                    ->sum('payments.amount');
-                        }
-                    )
+                    ->using(fn (Builder $query): float => round(
+                        Spend::query()->setQuery($query)
+                            ->select('id', 'is_income')
+                            ->with('payments')
+                            ->lazyById()
+                            ->sum(fn (Spend $spend): float => $spend->is_income ? -$spend->amount : $spend->amount),
+                        2,
+                    ))
                 ),
             TextColumn::make('type')
                 ->action(EditAction::make()),
