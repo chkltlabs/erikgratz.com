@@ -186,24 +186,30 @@ class ActivityResourceTest extends TestCase
     }
 
     #[Test]
-    public function trip_spend_summary_nets_the_displayed_usd_amounts_for_matching_rows(): void
+    public function trip_spend_summary_nets_usd_and_three_foreign_currencies_for_matching_rows(): void
     {
         $this->travelTo('2026-12-30 12:00:00');
         Http::preventStrayRequests();
         Http::fake([
-            'api.frankfurter.dev/v1/2026-12-30*' => Http::response(['rates' => ['MYR' => 4]]),
+            'api.frankfurter.dev/v1/2026-12-30*' => Http::response([
+                'rates' => ['MYR' => 4, 'EUR' => 0.8, 'CAD' => 1.25],
+            ]),
         ]);
         $trip = Activity::factory()->withoutAfterCreating()->create();
-        $hotel = Spend::factory()->noPayments()->for($trip)->create(['name' => 'Hotel']);
-        $refund = Spend::factory()->noPayments()->for($trip)->create(['name' => 'Refund', 'is_income' => true]);
-        Payment::factory()->for($hotel, 'spend')->create(['amount' => 800, 'is_paid' => true]);
-        $unpaidMyr = Payment::factory()->state([
-            'currency' => CurrencyCode::MYR,
+        $spends = Spend::factory()->noPayments()->for($trip);
+        $hotel = $spends->create(['name' => 'Hotel']);
+        $train = $spends->create(['name' => 'Train']);
+        $taxi = $spends->create(['name' => 'Taxi']);
+        $refund = $spends->create(['name' => 'Refund', 'is_income' => true]);
+        Payment::factory()->for($hotel, 'spend')->create(['currency' => CurrencyCode::USD, 'amount' => 800, 'is_paid' => true]);
+        $unpaid = Payment::factory()->state([
             'is_paid' => false,
             'paid_on' => '2027-01-15',
         ]);
-        $unpaidMyr->count(2)->for($hotel, 'spend')->create(['amount' => 100.02]);
-        $unpaidMyr->for($refund, 'spend')->create(['amount' => 20]);
+        $unpaid->count(2)->for($hotel, 'spend')->create(['currency' => CurrencyCode::MYR, 'amount' => 100.02]);
+        $unpaid->for($train, 'spend')->create(['currency' => CurrencyCode::EUR, 'amount' => 80]);
+        $unpaid->for($taxi, 'spend')->create(['currency' => CurrencyCode::CAD, 'amount' => 50]);
+        $unpaid->for($refund, 'spend')->create(['currency' => CurrencyCode::MYR, 'amount' => 20]);
         Payment::factory()->for(Spend::factory()->bare()->noPayments(), 'spend')->create(['amount' => 99]);
 
         Livewire::test(ActivityResource\RelationManagers\SpendsRelationManager::class, [
@@ -211,9 +217,11 @@ class ActivityResourceTest extends TestCase
             'pageClass' => ActivityResource\Pages\EditActivity::class,
         ])
             ->assertTableColumnFormattedStateSet('amount', '$850.02', $hotel)
+            ->assertTableColumnFormattedStateSet('amount', '$100.00', $train)
+            ->assertTableColumnFormattedStateSet('amount', '$40.00', $taxi)
             ->assertTableColumnFormattedStateSet('amount', '$5.00', $refund)
-            ->assertTableColumnSummarySet('amount', 'net_spend', 845.02)
-            ->assertSee('$845.02')
+            ->assertTableColumnSummarySet('amount', 'net_spend', 985.02)
+            ->assertSee('$985.02')
             ->searchTable('Refund')
             ->assertTableColumnSummarySet('amount', 'net_spend', -5);
     }
