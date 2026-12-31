@@ -14,13 +14,16 @@ use App\Models\PeriodicSpend;
 use App\Models\Spend;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\Test;
 
 class BankingWidgetsTest extends FilamentTestCase
 {
     use DatabaseTransactions;
 
+    #[Test]
     public function test_income_reconciliation_widget_shows_correct_data(): void
     {
+        $this->travelTo(now()->setDate(2026, 12, 31)->midDay());
         $user = auth()->user();
         $user->update(['monthly_pay' => 5000]);
 
@@ -46,7 +49,7 @@ class BankingWidgetsTest extends FilamentTestCase
         BankTransaction::factory()->create([
             'bank_feed_account_id' => $account->id,
             'amount' => 2000,
-            'posted' => now()->subMonth()->startOfMonth(),
+            'posted' => now()->subMonthNoOverflow()->startOfMonth(),
             'is_confirmed' => true,
         ]);
 

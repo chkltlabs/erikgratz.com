@@ -14,13 +14,13 @@ use Throwable;
 /**
  * Homepage links and health for the admin dashboard utility row.
  *
- * Paper and OpenBrain use Laravel's `/up` endpoint. Brain exposes JSON at
+ * Paper uses a read-only summary. OpenBrain uses `/up`. Brain exposes JSON at
  * `/health` and has no homepage. Horizon uses its master supervisor status.
  * Telescope has a homepage and no health check.
  */
 class UtilityLinkStatus
 {
-    public const CACHE_KEY = 'dashboard.utility-links';
+    public const CACHE_KEY = 'dashboard.utility-links.v2';
 
     private const CACHE_SECONDS = 30;
 
@@ -71,8 +71,8 @@ class UtilityLinkStatus
                 'label' => 'Paper',
                 'url' => 'https://paper.erikgratz.com',
                 'external' => true,
-                'health' => 'https://paper.erikgratz.com/up',
-                'json' => false,
+                'health' => 'https://paper.erikgratz.com/health/summary',
+                'json' => true,
             ],
             [
                 'key' => 'brain',
@@ -111,22 +111,31 @@ class UtilityLinkStatus
 
     /**
      * @param  list<array{key: string, label: string, url: ?string, external: bool, health: ?string, json: bool}>  $definitions
-     * @return array<string, ?string>
+     * @return array<string, array{status: ?string, label?: string, details?: string}>
      */
     private function probe(array $definitions): array
     {
         $statuses = [];
         $http = [];
+        $path = config('services.paper.health_token_file');
+        $token = is_string($path) && is_file($path) && ! is_link($path)
+            ? trim((string) @file_get_contents($path, false, null, 0, 68)) : '';
 
         foreach ($definitions as $definition) {
+            if ($definition['key'] === 'paper' && ! preg_match('/^[a-f0-9]{64}$/D', $token)) {
+                $statuses['paper'] = $this->unverifiedPaper('Health credential unavailable');
+
+                continue;
+            }
+
             if ($definition['health'] === null) {
-                $statuses[$definition['key']] = null;
+                $statuses[$definition['key']] = ['status' => null];
 
                 continue;
             }
 
             if ($definition['health'] === 'horizon') {
-                $statuses[$definition['key']] = $this->horizonStatus();
+                $statuses[$definition['key']] = ['status' => $this->horizonStatus()];
 
                 continue;
             }
@@ -134,25 +143,79 @@ class UtilityLinkStatus
             $http[] = $definition;
         }
 
-        $responses = Http::pool(function (Pool $pool) use ($http): void {
+        $responses = Http::pool(function (Pool $pool) use ($http, $token): void {
             foreach ($http as $definition) {
-                $pool->as($definition['key'])
+                $request = $pool->as($definition['key'])
                     ->timeout(self::TIMEOUT_SECONDS)
                     ->connectTimeout(self::TIMEOUT_SECONDS)
                     ->withoutRedirecting()
-                    ->withUserAgent('ErikGratzAdmin/utility-links')
-                    ->get($definition['health']);
+                    ->withUserAgent('ErikGratzAdmin/utility-links');
+
+                if ($definition['key'] === 'paper') {
+                    $request->acceptJson()->withToken($token);
+                }
+
+                $request->get($definition['health']);
             }
         }, concurrency: count($http));
 
         foreach ($http as $definition) {
-            $statuses[$definition['key']] = $this->interpretHttp(
-                $responses[$definition['key']],
-                $definition['json'],
-            );
+            $key = $definition['key'];
+            $statuses[$key] = $key === 'paper'
+                ? $this->paperStatus($responses[$key])
+                : ['status' => $this->interpretHttp($responses[$key], $definition['json'])];
         }
 
         return $statuses;
+    }
+
+    /** @return array{status: string, label: string, details: string} */
+    private function unverifiedPaper(string $details): array
+    {
+        return ['status' => 'warning', 'label' => 'Unknown', 'details' => $details];
+    }
+
+    /** @return array{status: string, label?: string, details?: string} */
+    private function paperStatus(mixed $response): array
+    {
+        if (! $response instanceof Response) {
+            return ['status' => 'down', 'details' => 'Health check could not connect'];
+        }
+        if (in_array($response->status(), [401, 403, 429], true)) {
+            return $this->unverifiedPaper($response->status() === 429 ? 'Health check rate limited' : 'Health credential rejected');
+        }
+        if (! in_array($response->status(), [200, 503], true)) {
+            return ['status' => 'down', 'details' => 'Health check returned HTTP '.$response->status()];
+        }
+
+        $report = $response->json();
+        $now = now()->timestamp;
+        $asof = $report['asof'] ?? null;
+        if (! is_int($asof) || $asof < $now - 90 || $asof > $now + 10) {
+            return $response->status() === 503
+                ? ['status' => 'down', 'details' => 'Health service unavailable']
+                : $this->unverifiedPaper('Missing or stale health report');
+        }
+
+        $errors = $report['errors'] ?? null;
+        $warnings = $report['warnings'] ?? null;
+        if (! is_array($errors) || ! array_is_list($errors) || ! is_array($warnings) || ! array_is_list($warnings)) {
+            return $this->unverifiedPaper('Invalid health report');
+        }
+        $details = [];
+        foreach ([...$errors, ...$warnings] as $reason) {
+            if (! is_string($reason) || trim($reason) === '') {
+                return $this->unverifiedPaper('Invalid health report');
+            }
+            $details[] = str($reason)->squish()->limit(150)->toString();
+        }
+
+        return match ([$response->status(), $report['status'] ?? null, (bool) $errors, (bool) $warnings]) {
+            [200, 'healthy', false, false] => ['status' => 'ok'],
+            [200, 'degraded', false, true] => ['status' => 'warning', 'details' => implode("\n", $details)],
+            [503, 'unhealthy', true, true], [503, 'unhealthy', true, false] => ['status' => 'down', 'label' => 'Unhealthy', 'details' => implode("\n", $details)],
+            default => $this->unverifiedPaper('Inconsistent health report'),
+        };
     }
 
     private function interpretHttp(mixed $response, bool $json): string
@@ -223,11 +286,13 @@ class UtilityLinkStatus
 
     /**
      * @param  array{key: string, label: string, url: ?string, external: bool, health: ?string, json: bool}  $definition
+     * @param  array{status: ?string, label?: string, details?: string}  $check
      * @return array{key: string, label: string, url: ?string, external: bool, status: ?string, status_label: ?string, badge_color: string, tooltip: string}
      */
-    private function present(array $definition, ?string $status): array
+    private function present(array $definition, array $check): array
     {
-        $statusLabel = $this->statusLabel($definition['key'], $status);
+        $status = $check['status'];
+        $statusLabel = $check['label'] ?? $this->statusLabel($definition['key'], $status);
 
         return [
             'key' => $definition['key'],
@@ -237,7 +302,7 @@ class UtilityLinkStatus
             'status' => $status,
             'status_label' => $statusLabel,
             'badge_color' => $this->badgeColor($status),
-            'tooltip' => $this->tooltip($definition['label'], $statusLabel),
+            'tooltip' => $this->tooltip($definition['label'], $statusLabel).(isset($check['details']) ? "\n".$check['details'] : ''),
         ];
     }
 

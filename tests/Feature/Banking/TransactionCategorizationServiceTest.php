@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\Banking\TransactionCategorizationService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
+use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 class TransactionCategorizationServiceTest extends TestCase
@@ -106,10 +107,12 @@ class TransactionCategorizationServiceTest extends TestCase
         $this->assertNull($transaction->spend_id);
     }
 
+    #[Test]
     public function test_it_does_not_match_if_outside_month(): void
     {
+        $this->travelTo(now()->setDate(2026, 12, 31)->midDay());
         $spend = Spend::factory()->create();
-        $paymentDate = Carbon::now()->subMonth()->day(15);
+        $paymentDate = Carbon::now()->subMonthNoOverflow()->day(15);
 
         Payment::factory()->create([
             'spend_type' => 'spend',
