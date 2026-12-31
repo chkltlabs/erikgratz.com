@@ -30,6 +30,10 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'paper' => [
+        'health_token_file' => env('PAPER_HEALTH_TOKEN_FILE', '/home/forge/.relay-health/token'),
+    ],
+
     'nominatim' => [
         'base_url' => env('NOMINATIM_BASE_URL', 'https://nominatim.openstreetmap.org'),
         'user_agent' => env('NOMINATIM_USER_AGENT', 'ErikGratz.com Activity Map (https://erikgratz.com; contact@erikgratz.com)'),
