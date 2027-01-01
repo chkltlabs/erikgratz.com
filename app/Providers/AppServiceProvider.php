@@ -66,6 +66,7 @@ class AppServiceProvider extends ServiceProvider
             && $user->email === 'erik@erikgratz.com';
         Gate::define('authorizePassport', $viewProductionDiagnostics);
         Gate::define('viewPorthole', $viewProductionDiagnostics);
+        Gate::define('viewSecurity', $viewProductionDiagnostics);
         Gate::define('viewLogs', $viewProductionDiagnostics);
 
         $scopes = ['profile:read' => 'Read your account profile'];

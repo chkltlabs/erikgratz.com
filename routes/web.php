@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\LocationSearchController;
+use App\Services\Security\SecurityMonitor;
+use Chkltlabs\Decoy\Signal;
 use Illuminate\Support\Facades\Route;
 use Livewire\Volt\Volt;
 
@@ -11,6 +13,26 @@ use Livewire\Volt\Volt;
 */
 
 Route::get('/', fn () => redirect('/home'));
+
+Volt::route('/security', 'page.security')->name('security');
+Route::get('/.well-known/security.txt', function () {
+    $email = config('contact.email');
+    $expires = config('security.expires');
+    $canonical = secure_url(route('security.txt', [], false));
+    $policy = secure_url(route('security', [], false));
+
+    return response("Contact: mailto:$email\nExpires: {$expires}T00:00:00Z\nCanonical: $canonical\nPolicy: $policy\n", 200, ['Content-Type' => 'text/plain; charset=utf-8']);
+})->name('security.txt');
+
+Route::get('/archive/status', function (SecurityMonitor $monitor) {
+    abort_unless(SecurityMonitor::enabled('public'), 404);
+    $monitor->metric('public', 'traffic');
+    $monitor->report(new Signal('archive', 'resource', 'public'));
+
+    return response('Archive unavailable.', 200, [
+        'Content-Type' => 'text/plain', 'Cache-Control' => 'no-store, private', 'X-Robots-Tag' => 'noindex, nofollow',
+    ]);
+})->middleware('throttle:decoy-archive')->name('decoy.archive');
 
 Volt::route('/home', 'page.home')->name('home');
 Volt::route('/work', 'page.work')->name('work');

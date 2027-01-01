@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Services\Security\SecurityMonitor;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
 use Illuminate\Http\Request;
@@ -56,6 +57,12 @@ class RouteServiceProvider extends ServiceProvider
      */
     protected function configureRateLimiting()
     {
+        RateLimiter::for('decoy-archive', static function (Request $request): Limit {
+            abort_unless(SecurityMonitor::enabled('public'), 404);
+
+            return Limit::perMinute(10)->by($request->ip() ?? 'unknown');
+        });
+
         RateLimiter::for('api', function (Request $request) {
             return Limit::perMinute(60)->by(optional($request->user())->id ?: $request->ip());
         });

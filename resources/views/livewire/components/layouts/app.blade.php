@@ -46,6 +46,7 @@
     <main id="content" class="frame">{{ $slot }}</main>
     <footer class="frame">
         <span>© {{ now()->year }} Erik Gratz</span>
+        <a href="{{ route('security') }}" wire:navigate>Security</a>
         <a href="https://github.com/chkltlabs" rel="noopener">GitHub <span class="diagonal" aria-hidden="true">→</span></a>
         <a href="https://calendly.com/erikgratz/30min">Schedule a call <span class="diagonal" aria-hidden="true">→</span></a>
         <a href="{{ route('contact') }}" wire:navigate>Contact →</a>

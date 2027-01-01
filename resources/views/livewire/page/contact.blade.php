@@ -10,6 +10,9 @@
     </section>
     <form class="pane" wire:submit="submit">
         @if (session('success'))<p role="status" class="result">{{ session('success') }}</p>@endif
+        @if($trap)
+            <x-honeypot livewire-model="trap" />
+        @endif
         <label for="name">Your name</label>
         <input id="name" wire:model="name" required autocomplete="name" maxlength="45">
         @error('name')<p role="alert">{{ $message }}</p>@enderror

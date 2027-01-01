@@ -7,6 +7,7 @@
     "require": {
         "php": "^8.3",
         "bensampo/laravel-enum": "^6.11",
+        "chkltlabs/laravel-decoy": "^0.1.1",
         "chkltlabs/laravel-plaid": "1.1.0",
         "chkltlabs/laravel-porthole": "^0.8.1",
         "filament/filament": "^4.0",
@@ -26,6 +27,7 @@
         "livewire/volt": "^1.6",
         "malzariey/filament-daterangepicker-filter": "^4.0",
         "pgvector/pgvector": "^0.2.2",
+        "spatie/laravel-honeypot": "^4.7.3",
         "willvincent/feeds": "^2.7"
     },
     "require-dev": {
@@ -89,5 +91,10 @@
         }
     },
     "minimum-stability": "stable",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "repositories": [{
+        "name": "decoy",
+        "type": "vcs",
+        "url": "https://github.com/chkltlabs/laravel-decoy"
+    }]
 }

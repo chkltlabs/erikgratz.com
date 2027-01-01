@@ -15,6 +15,10 @@ class TelescopeServiceProvider extends TelescopeApplicationServiceProvider
     public function register(): void
     {
         Telescope::night();
+        if (config('security.enabled')) {
+            Telescope::hideRequestParameters(['components']);
+            Telescope::hideResponseParameters(['components']);
+        }
         Telescope::hideRequestHeaders(['authorization']);
 
         $this->hideSensitiveRequestDetails();

@@ -6,8 +6,11 @@ use App\Jobs\DailyUpkeep;
 use App\Jobs\DumpState;
 use App\Jobs\HourlyUpkeep;
 use App\Jobs\IngestTravelPromos;
+use App\Services\Security\SecurityMonitor;
+use Chkltlabs\Decoy\Signal;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Console\Kernel as ConsoleKernel;
+use Illuminate\Support\Facades\Log;
 
 class Kernel extends ConsoleKernel
 {
@@ -27,7 +30,16 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
-        // $schedule->command('inspire')->hourly();
+        $schedule->command('decoy:prune')->daily()->withoutOverlapping();
+        $schedule->command('decoy:verify')->dailyAt('06:00')->when(fn (): bool => config('security.enabled'));
+        $schedule->call(function (): void {
+            if (now()->addDays(30)->gte(config('security.expires'))) {
+                Log::channel('daily')->warning('Renew the security.txt expiration date within 30 days.');
+                if (SecurityMonitor::enabled()) {
+                    app(SecurityMonitor::class)->report(new Signal('disclosure-expiry', 'health', 'internal', true));
+                }
+            }
+        })->daily();
         $schedule->command('cache:prune-stale-tags')->hourly();
         $schedule->command('telescope:prune')->daily();
         $schedule->command('horizon:snapshot')->everyFiveMinutes();
