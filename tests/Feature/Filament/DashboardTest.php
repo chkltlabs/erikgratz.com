@@ -111,6 +111,27 @@ class DashboardTest extends TestCase
     }
 
     #[Test]
+    public function today_and_cash_flow_include_one_time_income_alongside_expected_pay(): void
+    {
+        $this->travelTo('2027-01-05');
+        $owner = User::erik();
+        $owner->update(['monthly_pay' => 4000]);
+        $this->actingAs($owner);
+        Account::factory()->for($owner)->create(['type' => AccountType::Checking, 'balance' => 1000]);
+        $income = Spend::factory()->bare()->noPayments()->create(['name' => 'Travel refund', 'is_income' => true]);
+        Payment::factory()->for($income, 'spend')->create([
+            'paid_on' => '2027-01-22', 'is_paid' => false, 'amount' => 123.45, 'card_id' => null,
+        ]);
+
+        $this->get('/admin')->assertOk()->assertSeeTextInOrder(['January outlook', '$3,123.45']);
+        $this->get('/admin?view=flow')->assertOk()->assertSeeTextInOrder([
+            'Expected income', '$2,123.45', '$4,000.00', '$4,000.00',
+            'Remaining', '$3,123.45', '$4,000.00', '$4,000.00',
+            'Jan · One-time income', 'Travel refund', '$123.45',
+        ]);
+    }
+
+    #[Test]
     public function recurring_confirmation_is_reversible_and_expires_next_cycle(): void
     {
         $this->actingAs(User::factory()->admin()->create());

@@ -73,7 +73,7 @@
                             <i style="flex: {{ max(0, $month[$field]) }}"></i>
                         @endforeach
                     </div>
-                    @foreach(['Checking + expected pay' => $month['checking'] + $month['income'], 'Cards due' => -$month['cards'], 'Loan payments' => -$month['loans'], 'Remaining' => $month['potential']] as $label => $value)
+                    @foreach(['Checking + expected income' => $month['checking'] + $month['income'], 'Cards due' => -$month['cards'], 'Loan payments' => -$month['loans'], 'Remaining' => $month['potential']] as $label => $value)
                         <div class="eg-value"><span>{{ $label }}</span><b data-money>{{ $usd($value) }}</b></div>
                     @endforeach
                     <a class="eg-link" href="{{ $link('flow') }}">See three-month forecast →</a>
@@ -82,13 +82,13 @@
         @elseif($active === 'flow')
             <section class="eg-panel">
                 <div class="eg-head"><div><h2>Three-month forecast</h2>
-                    <p>Checking includes Erik’s accounts. Expected pay includes half the household’s monthly income before the 15th. Later months start with income alone.</p></div>
+                    <p>Checking includes Erik’s accounts. Before the 15th, this month includes half the household’s monthly pay. Later months start with full pay. Each month includes unpaid one-time income on its scheduled date.</p></div>
                 </div>
                 <div class="eg-scroll">
                     <table class="eg-ledger">
                         <thead><tr><th scope="col">USD</th>@foreach($forecast as $key => $values)<th scope="col">{{ $key }}</th>@endforeach</tr></thead>
                         <tbody>
-                            @foreach(['checking' => 'Checking', 'income' => 'Expected pay', 'cards' => 'Cards due', 'loans' => 'Loan payments', 'planned' => 'Other planned', 'potential' => 'Remaining'] as $field => $label)
+                            @foreach(['checking' => 'Checking', 'income' => 'Expected income', 'cards' => 'Cards due', 'loans' => 'Loan payments', 'planned' => 'Other planned', 'potential' => 'Remaining'] as $field => $label)
                                 <tr><th scope="row">{{ $label }}</th>
                                     @foreach($forecast as $values)
                                         <td data-money>{{ $values[$field] === null ? '—' : $usd($values[$field] * (in_array($field, ['cards','loans','planned']) ? -1 : 1)) }}</td>
@@ -99,6 +99,13 @@
                     </table>
                 </div>
                 @foreach($forecast as $key => $values)
+                    @if($values['income_items'])
+                        <details class="eg-fold"><summary>{{ $key }} · One-time income</summary>
+                            @foreach($values['income_items'] as $item)
+                                <div class="eg-value"><span>{{ $item['name'] }}</span><b data-money>{{ $usd($item['amount']) }}</b></div>
+                            @endforeach
+                        </details>
+                    @endif
                     @if($values['planned_items'])
                         <details class="eg-fold"><summary>{{ $key }} · {{ count($values['planned_items']) }} planned {{ Str::plural('item', count($values['planned_items'])) }}</summary>
                             @foreach($values['planned_items'] as $item)
