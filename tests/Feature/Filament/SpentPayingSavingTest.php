@@ -540,6 +540,37 @@ class SpentPayingSavingTest extends TestCase
     }
 
     #[Test]
+    public function unpaid_one_time_income_increases_cash_once_in_its_scheduled_month(): void
+    {
+        $this->travelTo('2026-12-31');
+        Http::preventStrayRequests();
+        Http::fake([
+            'api.frankfurter.dev/v1/2026-12-31*' => Http::response(['rates' => ['CAD' => 1.25]]),
+        ]);
+        $owner = $this->ensureErikUser(['monthly_pay' => 4000]);
+        $card = Card::factory()->for($owner)->create([
+            'statement_date' => 15, 'due_date' => 5, 'balance' => 0, 'pending' => 0,
+            'interest_saving_balance' => 0, 'interest_free_balance' => 0, 'interest_free_balance_payment' => 0,
+        ]);
+        $income = Spend::factory()->bare()->noPayments()->create(['is_income' => true]);
+        Payment::factory()->for($income, 'spend')->createMany([
+            ['paid_on' => '2026-12-31', 'amount' => 125, 'currency' => CurrencyCode::CAD, 'is_paid' => false, 'card_id' => $card->id],
+            ['paid_on' => '2026-12-31', 'amount' => 25, 'is_paid' => false, 'card_id' => null],
+            ['paid_on' => '2027-01-01', 'amount' => 150, 'is_paid' => false, 'card_id' => null],
+            ['paid_on' => '2027-02-28', 'amount' => 275, 'is_paid' => false, 'card_id' => null],
+            ['paid_on' => '2027-01-20', 'amount' => 400, 'is_paid' => true, 'card_id' => null],
+            ['paid_on' => null, 'amount' => 500, 'is_paid' => false, 'card_id' => null],
+            ['paid_on' => '2025-12-31', 'amount' => 600, 'is_paid' => false, 'card_id' => null],
+        ]);
+
+        $forecast = SpentPayingSaving::getMoneyData();
+
+        $this->assertSame([125.0, 4150.0, 4275.0], array_column($forecast, 'income'));
+        $this->assertSame([125.0, 4150.0, 4275.0], array_column($forecast, 'potential'));
+        $this->assertSame([[], [], []], array_column($forecast, 'planned_items'));
+    }
+
+    #[Test]
     public function planned_total_and_tooltip_items_include_income_offsets_consistently(): void
     {
         Carbon::setTestNow('2026-05-15');

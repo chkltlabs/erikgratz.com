@@ -8,6 +8,7 @@ use App\Models\Account;
 use App\Models\Card;
 use App\Models\LoanAgainstSavings;
 use App\Models\Payment;
+use App\Models\Spend;
 use App\Models\User;
 use App\Services\Dashboard\DumpChartData;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
@@ -117,17 +118,16 @@ class SpentPayingSaving extends BaseWidget
 
     public static function getMoneyData(bool $currentOnly = false): array
     {
-        $totalMonthIncome = User::sum('monthly_pay');
+        $totalMonthIncome = (float) User::sum('monthly_pay');
         $owner = User::erik();
         $checking = $owner ? Account::sumBalanceInUsd(
             Account::forUser($owner)->whereType(AccountType::Checking)
         ) : 0.0;
-        $expectedPay = now()->day < 15 ? $totalMonthIncome / 2 : 0.0;
-        $thisMonthCash = $checking + $expectedPay;
-
-        $thisMonthName = now()->format('M');
-        $nextMonthName = now()->addMonthNoOverflow()->format('M');
-        $thirdMonthName = now()->addMonthsNoOverflow(2)->format('M');
+        $today = today();
+        $thisMonthName = $today->format('M');
+        $oneTimeIncome = self::oneTimeIncomeByMonth($currentOnly);
+        $thisMonthItems = $oneTimeIncome->get($thisMonthName, collect());
+        $thisMonthIncome = ($today->day < 15 ? $totalMonthIncome / 2 : 0.0) + $thisMonthItems->sum('amount');
 
         $cards = Card::query()->get([
             'id',
@@ -139,13 +139,11 @@ class SpentPayingSaving extends BaseWidget
             'interest_free_balance_payment',
         ]);
 
-        $todayDay = now()->day;
-
         $thisMonthSpent = 0.0;
         $nextMonthCardSpent = 0.0;
         $thirdMonthCardSpent = 0.0;
         foreach ($cards as $card) {
-            $dues = self::allocateCardDues($card, $todayDay);
+            $dues = self::allocateCardDues($card, $today->day);
             $thisMonthSpent += $dues['this'];
             $nextMonthCardSpent += $dues['next'];
             $thirdMonthCardSpent += $dues['third'];
@@ -155,13 +153,14 @@ class SpentPayingSaving extends BaseWidget
         $current = [
             $thisMonthName => [
                 'checking' => $checking,
-                'income' => $expectedPay,
+                'income' => $thisMonthIncome,
+                'income_items' => $thisMonthItems->all(),
                 'cards' => $thisMonthSpent,
                 'loans' => $loansDue,
                 'spent' => $thisMonthSpent + $loansDue,
                 'planned' => 0,
                 'planned_items' => [],
-                'potential' => $thisMonthCash - $thisMonthSpent - $loansDue,
+                'potential' => $checking + $thisMonthIncome - $thisMonthSpent - $loansDue,
             ],
         ];
 
@@ -169,41 +168,56 @@ class SpentPayingSaving extends BaseWidget
             return $current;
         }
 
+        $nextMonth = $today->copy()->addMonthNoOverflow();
+        $thirdMonth = $today->copy()->addMonthsNoOverflow(2);
+        $nextMonthItems = $oneTimeIncome->get($nextMonth->format('M'), collect());
+        $thirdMonthItems = $oneTimeIncome->get($thirdMonth->format('M'), collect());
+        $nextMonthIncome = $totalMonthIncome + $nextMonthItems->sum('amount');
+        $thirdMonthIncome = $totalMonthIncome + $thirdMonthItems->sum('amount');
+
         $nextMonthLoans = (float) LoanAgainstSavings::unpaid()->nextMonth()->sum('balance');
         $nextMonthSpent = $nextMonthCardSpent + $nextMonthLoans;
 
-        $nextPlannedSummary = self::summarizePlannedPayments(self::plannedPaymentsForNextMonth());
-        $planned = $nextPlannedSummary['total'];
-        $nextPlannedItems = $nextPlannedSummary['items'];
+        $oneTimeAndYearly = Payment::oneTimeUnpaid()
+            ->whereMorphRelation('spend', Spend::class, 'is_income', false)
+            ->with(['spend', 'card'])->get()
+            ->merge(Payment::yearlyUnpaidAll()->with(['spend', 'card'])->get());
 
-        $thirdPlannedSummary = self::summarizePlannedPayments(self::plannedPaymentsForThirdMonth());
-        $thirdPlanned = $thirdPlannedSummary['total'];
-        $thirdPlannedItems = $thirdPlannedSummary['items'];
+        $nextPlanned = self::summarizePlannedPayments(
+            $oneTimeAndYearly->filter(fn (Payment $payment): bool => $payment->cashflowDueFallsInMonth($nextMonth))
+                ->merge(Payment::monthlyUnpaid()->with(['spend', 'card'])->get()),
+        );
+        $thirdPlanned = self::summarizePlannedPayments(
+            $oneTimeAndYearly->filter(fn (Payment $payment): bool => $payment->cashflowDueFallsInMonth($thirdMonth))
+                ->merge(Payment::monthlyAllUnpaid()->with(['spend', 'card'])->get()),
+        );
 
         $thirdMonthLoans = (float) LoanAgainstSavings::unpaid()->thirdMonth()->sum('balance');
         $thirdMonthSpent = $thirdMonthCardSpent + $thirdMonthLoans;
 
         return [
             ...$current,
-            $nextMonthName => [
+            $nextMonth->format('M') => [
                 'checking' => null,
-                'income' => $totalMonthIncome,
+                'income' => $nextMonthIncome,
+                'income_items' => $nextMonthItems->all(),
                 'cards' => $nextMonthCardSpent,
                 'loans' => $nextMonthLoans,
                 'spent' => $nextMonthSpent,
-                'planned' => $planned,
-                'planned_items' => $nextPlannedItems,
-                'potential' => $totalMonthIncome - $nextMonthSpent - $planned,
+                'planned' => $nextPlanned['total'],
+                'planned_items' => $nextPlanned['items'],
+                'potential' => $nextMonthIncome - $nextMonthSpent - $nextPlanned['total'],
             ],
-            $thirdMonthName => [
+            $thirdMonth->format('M') => [
                 'checking' => null,
-                'income' => $totalMonthIncome,
+                'income' => $thirdMonthIncome,
+                'income_items' => $thirdMonthItems->all(),
                 'cards' => $thirdMonthCardSpent,
                 'loans' => $thirdMonthLoans,
                 'spent' => $thirdMonthSpent,
-                'planned' => $thirdPlanned,
-                'planned_items' => $thirdPlannedItems,
-                'potential' => $totalMonthIncome - $thirdMonthSpent - $thirdPlanned,
+                'planned' => $thirdPlanned['total'],
+                'planned_items' => $thirdPlanned['items'],
+                'potential' => $thirdMonthIncome - $thirdMonthSpent - $thirdPlanned['total'],
             ],
         ];
     }
@@ -306,46 +320,24 @@ class SpentPayingSaving extends BaseWidget
     }
 
     /**
-     * Unpaid spends due in the next calendar month via card statement close → due,
-     * plus monthlys still unpaid from today forward.
+     * One-time income arrives on the scheduled date, regardless of the card's statement cycle.
      *
-     * @return Collection<int, Payment>
+     * @return Collection<string, Collection<int, array{name: string, amount: float}>>
      */
-    protected static function plannedPaymentsForNextMonth(): Collection
+    private static function oneTimeIncomeByMonth(bool $currentOnly): Collection
     {
-        $targetMonth = now()->addMonthNoOverflow()->startOfMonth();
-
-        $oneTimeAndYearly = Payment::oneTimeUnpaid()->with(['spend', 'card'])->get()
-            ->merge(Payment::yearlyUnpaidAll()->with(['spend', 'card'])->get())
-            ->filter(fn (Payment $payment): bool => $payment->cashflowDueFallsInMonth($targetMonth));
-
-        $monthlys = Payment::monthlyUnpaid()->with(['spend', 'card'])->get();
-
-        return $oneTimeAndYearly
-            ->merge($monthlys)
-            ->unique('id')
-            ->values();
-    }
-
-    /**
-     * Unpaid spends due two months out via card statement close → due, plus all unpaid monthlys.
-     *
-     * @return Collection<int, Payment>
-     */
-    protected static function plannedPaymentsForThirdMonth(): Collection
-    {
-        $targetMonth = now()->addMonthsNoOverflow(2)->startOfMonth();
-
-        $oneTimeAndYearly = Payment::oneTimeUnpaid()->with(['spend', 'card'])->get()
-            ->merge(Payment::yearlyUnpaidAll()->with(['spend', 'card'])->get())
-            ->filter(fn (Payment $payment): bool => $payment->cashflowDueFallsInMonth($targetMonth));
-
-        $monthlys = Payment::monthlyAllUnpaid()->with(['spend', 'card'])->get();
-
-        return $oneTimeAndYearly
-            ->merge($monthlys)
-            ->unique('id')
-            ->values();
+        return Payment::oneTimeUnpaid()
+            ->whereMorphRelation('spend', Spend::class, 'is_income', true)
+            ->whereBetween('paid_on', [today()->startOfMonth(), today()->addMonthsNoOverflow($currentOnly ? 0 : 2)->endOfMonth()])
+            ->with('spend:id,name')
+            ->oldest('paid_on')
+            ->get()
+            ->mapToGroups(fn (Payment $payment): array => [
+                $payment->paid_on->format('M') => [
+                    'name' => $payment->spend->name,
+                    'amount' => $payment->amountInUsd(),
+                ],
+            ]);
     }
 
     /**
