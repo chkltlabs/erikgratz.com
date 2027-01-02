@@ -135,6 +135,7 @@ class SpentPayingSaving extends BaseWidget
             'balance',
             'pending',
             'interest_saving_balance',
+            'plaid_statement_date',
             'interest_free_balance',
             'interest_free_balance_payment',
         ]);
@@ -232,14 +233,13 @@ class SpentPayingSaving extends BaseWidget
      *
      * | State         | This month | Next month            | Third month            |
      * |---------------|------------|-----------------------|------------------------|
-     * | Future, ISB≠0 | ISB        | Stack(ifb') - ISB     | IFBP only if ifb'' > 0 |
-     * | Future, ISB=0 | Stack(ifb) | IFBP only if ifb' > 0 | IFBP only if ifb'' > 0 |
-     * | Past, ISB≠0   | 0*         | ISB                   | Stack(ifb') - ISB      |
-     * | Past, ISB=0   | 0          | Stack(ifb)            | IFBP only if ifb' > 0  |
+     * | Future, ISB   | ISB        | Stack(ifb') - ISB     | IFBP only if ifb'' > 0 |
+     * | Future, unset | Stack(ifb) | IFBP only if ifb' > 0 | IFBP only if ifb'' > 0 |
+     * | Past, ISB     | 0*         | ISB                   | Stack(ifb') - ISB      |
+     * | Past, unset   | 0          | Stack(ifb)            | IFBP only if ifb' > 0  |
      *
-     * * Past + ISB≠0: this month already paid; still apply one IFBP to projected ifb
-     *   before next/third (IFBP was inside that ISB payment). Past + ISB≠0 third month
-     *   is leftover after next month's ISB (apply IFBP after that ISB before Stack).
+     * A confirmed zero statement counts as an ISB. For past due dates, this month's
+     * payment already included an IFBP. Apply another after next month's ISB.
      *
      * @return array{this: float, next: float, third: float}
      */
@@ -257,7 +257,7 @@ class SpentPayingSaving extends BaseWidget
         $thirdDue = 0.0;
 
         if (! $past) {
-            if ($isb != 0.0) {
+            if ($card->hasInterestSavingBalance()) {
                 $thisDue = $isb;
                 self::applyIfbp($ifb, $ifbp);
 
@@ -278,7 +278,7 @@ class SpentPayingSaving extends BaseWidget
 
                 $thirdDue = self::trailingIfbp($ifb, $ifbp);
             }
-        } elseif ($isb != 0.0) {
+        } elseif ($card->hasInterestSavingBalance()) {
             // Already paid this cycle; IFBP was inside that ISB payment.
             self::applyIfbp($ifb, $ifbp);
 

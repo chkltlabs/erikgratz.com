@@ -50,7 +50,7 @@ final class PlaidSync
         $organization = $this->ledger->organization($connection->institution);
         foreach ($event->connection->accounts()->where('active', true)->where('iso_currency_code', 'USD')->whereIn('type', ['depository', 'credit'])->lazyById() as $account) {
             $feeds[$account->id] = Feed::withoutGlobalScope('feedOwner')->updateOrCreate([
-                'id' => hash('sha256', 'plaid:'.$connection->id.':'.$account->provider_id),
+                'id' => self::feedId($connection, $account->provider_id),
                 'user_id' => $connection->user->id,
                 'bank_connection_id' => $connection->id,
             ], [
@@ -100,6 +100,11 @@ final class PlaidSync
         foreach ($feeds as $feed) {
             $this->ledger->publish($feed);
         }
+    }
+
+    public static function feedId(BankConnection $connection, string $providerId): string
+    {
+        return hash('sha256', 'plaid:'.$connection->id.':'.$providerId);
     }
 
     private function ledgerId(BankConnection $connection, string $providerId): string

@@ -2,6 +2,9 @@
 
 namespace Tests\Feature\Services\Banking;
 
+use App\Filament\Resources\CardResource\Widgets\SpentPayingSaving;
+use App\Jobs\DebitIFB;
+use App\Jobs\GuessISB;
 use App\Jobs\ZeroISB;
 use App\Models\BankConnection;
 use App\Models\Banking\BankFeedAccount as Feed;
@@ -14,10 +17,12 @@ use App\Services\Banking\PlaidClient;
 use App\Services\Banking\PlaidSync;
 use ChkltLabs\Plaid\Testing\Fixtures;
 use DomainException;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class PlaidSyncTest extends TestCase
@@ -28,6 +33,7 @@ class PlaidSyncTest extends TestCase
     {
         parent::setUp();
         Http::preventStrayRequests();
+        config(['services.plaid.liabilities_enabled' => true]);
         config(['plaid' => ['environment' => 'production', 'client_id' => 'client', 'secret' => 'test-only'] + config('plaid')]);
     }
 
@@ -82,6 +88,7 @@ class PlaidSyncTest extends TestCase
                 ->push($this->page('p3', [[...$this->transaction('settled', 10), 'pending_transaction_id' => 'pending']], [$this->transaction('posted', 19)]))
                 ->push($this->page('p4', removed: [['transaction_id' => 'posted']])),
             self::API.'accounts/get' => Http::sequence()->push($accounts)->push($this->accounts(710))->push($this->accounts(691)),
+            self::API.'liabilities/get' => fn () => Http::response($this->liabilities(['last_statement_issue_date' => '2026-03-09'])),
         ]);
         $sync = app(PlaidSync::class);
         $sync->run($connection);
@@ -431,6 +438,280 @@ class PlaidSyncTest extends TestCase
         $this->assertSame(47.0, $card->fresh()->pending);
         $this->assertSame(42.0, $card->fresh()->balance);
         Http::assertSentCount(2);
+    }
+
+    private function mappedCard(BankConnection $connection, array $attributes = [], bool $useBalance = true): Card
+    {
+        $card = Card::factory()->for($connection->user)->create($attributes + [
+            'statement_date' => 4, 'due_date' => 28, 'interest_saving_balance' => 0,
+            'balance' => 760, 'pending' => 25, 'interest_free_balance' => 0, 'interest_free_balance_payment' => 0,
+        ]);
+        Feed::factory()->for($connection->user)->for($connection, 'connection')->for($card, 'associated')->create([
+            'id' => PlaidSync::feedId($connection, 'account-1'), 'source' => 'plaid',
+            'kind' => 'card', 'available_for_sync' => true, 'use_balance' => $useBalance,
+        ]);
+
+        return $card;
+    }
+
+    private function liabilities(array $statement = []): array
+    {
+        return [
+            'item' => ['institution_id' => 'ins_56', 'item_id' => 'item-1'],
+            'liabilities' => ['credit' => [$statement + [
+                'account_id' => 'account-1', 'last_statement_issue_date' => '2026-04-04',
+                'last_statement_balance' => 600.45, 'next_payment_due_date' => '2026-04-28',
+            ]]],
+        ];
+    }
+
+    #[Test]
+    public function a_statement_before_upkeep_includes_one_installment_and_excludes_pending_and_new_spending(): void
+    {
+        $this->travelTo('2026-04-04 10:00:00');
+        $connection = $this->connection(['plaid_item_key' => hash('sha256', 'item-1')]);
+        $card = $this->mappedCard($connection, ['interest_free_balance' => 300, 'interest_free_balance_payment' => 50]);
+        $accounts = $this->accounts(900);
+        $accounts['item']['item_id'] = 'item-1';
+        $accounts['accounts'][] = ['account_id' => 'other', 'type' => 'credit', 'balances' => ['iso_currency_code' => 'USD', 'current' => 88]];
+        Http::fake([
+            self::API.'transactions/sync' => Http::response($this->page('first')),
+            self::API.'accounts/get' => Http::response($accounts),
+            self::API.'liabilities/get' => Http::response($this->liabilities()),
+        ]);
+
+        app(PlaidSync::class)->run($connection);
+        DebitIFB::dispatchSync();
+        GuessISB::dispatchSync();
+
+        Http::assertSent(fn (Request $request): bool => $request->url() === self::API.'liabilities/get'
+            && $request['access_token'] === $connection->access_token && $request['options']['account_ids'] === ['account-1']);
+        $this->assertSame(350.45, $card->refresh()->interest_saving_balance);
+        $this->assertSame(250.0, $card->interest_free_balance);
+        $this->assertSame(900.0, $card->balance);
+        $this->assertSame(25.0, $card->pending);
+        $this->assertSame('2026-04-04', $card->plaid_statement_date->toDateString());
+    }
+
+    #[Test]
+    public function delayed_liabilities_replace_an_estimate_after_the_installment_without_replaying_a_paid_statement(): void
+    {
+        $this->travelTo('2026-04-04 20:10:00');
+        $connection = $this->connection();
+        $card = $this->mappedCard($connection, ['interest_free_balance' => 300, 'interest_free_balance_payment' => 50]);
+        Http::fake([
+            self::API.'transactions/sync' => fn () => Http::response($this->page('updated')),
+            self::API.'accounts/get' => fn () => Http::response($this->accounts(900)),
+            self::API.'liabilities/get' => Http::sequence()
+                ->push(['error_code' => 'PRODUCT_NOT_READY'], 400)
+                ->push($this->liabilities())->push($this->liabilities(['next_payment_due_date' => null])),
+        ]);
+
+        $sync = app(PlaidSync::class);
+        $this->assertSame('succeeded', $sync->run($connection)->status);
+        DebitIFB::dispatchSync();
+        GuessISB::dispatchSync();
+        $this->assertSame(675.0, $card->refresh()->interest_saving_balance);
+
+        $this->travelTo('2026-04-05');
+        $sync->run($connection);
+        $this->assertSame(350.45, $card->refresh()->interest_saving_balance);
+        $card->update(['interest_saving_balance' => 125]);
+        $sync->run($connection);
+        $this->assertSame(125.0, $card->refresh()->interest_saving_balance);
+
+        $this->travelTo('2026-04-28 20:00:00');
+        ZeroISB::dispatchSync();
+        $sync->run($connection);
+        $this->assertSame(0.0, $card->refresh()->interest_saving_balance);
+        $this->assertNull($card->plaid_statement_date);
+        $this->assertSame(900.0, $card->balance);
+        Http::assertSentCount(11);
+    }
+
+    #[Test]
+    public function a_confirmed_zero_statement_prevents_guessing_and_leaves_new_purchases_for_the_next_cycle(): void
+    {
+        $this->travelTo('2026-04-04');
+        $connection = $this->connection();
+        $card = $this->mappedCard($connection);
+        Http::fake([
+            self::API.'transactions/sync' => Http::response($this->page('zero')),
+            self::API.'accounts/get' => Http::response($this->accounts(110)),
+            self::API.'liabilities/get' => Http::response($this->liabilities(['last_statement_balance' => 0, 'next_payment_due_date' => null])),
+        ]);
+
+        app(PlaidSync::class)->run($connection);
+        GuessISB::dispatchSync();
+
+        Http::assertSentCount(3);
+        $this->assertSame(0.0, $card->refresh()->interest_saving_balance);
+        $this->assertSame(0.0, $card->amount_due);
+        $this->assertTrue(Card::hasIsb()->whereKey($card)->exists());
+        $this->assertFalse(Card::noISBYet()->whereKey($card)->exists());
+        $money = SpentPayingSaving::getMoneyData();
+        $this->assertSame(0.0, $money['Apr']['spent']);
+        $this->assertSame(135.0, $money['May']['spent']);
+    }
+
+    #[Test]
+    #[DataProvider('unusableStatements')]
+    public function unusable_statements_do_not_disrupt_account_sync_or_the_estimate(array $statement, string $item = 'item-1'): void
+    {
+        $this->travelTo('2026-04-04');
+        $connection = $this->connection(['plaid_item_key' => hash('sha256', 'item-1')]);
+        $card = $this->mappedCard($connection);
+        $accounts = $this->accounts(800);
+        $accounts['item']['item_id'] = 'item-1';
+        $response = $this->liabilities($statement);
+        $response['item']['item_id'] = $item;
+        Http::fake([
+            self::API.'transactions/sync' => Http::response($this->page('new')),
+            self::API.'accounts/get' => Http::response($accounts),
+            self::API.'liabilities/get' => Http::response($response),
+        ]);
+
+        $run = app(PlaidSync::class)->run($connection);
+        GuessISB::dispatchSync();
+
+        Http::assertSentCount(3);
+        $this->assertSame('succeeded', $run->status);
+        $this->assertSame(825.0, $card->refresh()->interest_saving_balance);
+        $this->assertNull($card->plaid_statement_date);
+    }
+
+    public static function unusableStatements(): array
+    {
+        return [
+            'different item' => [[], 'other-item'],
+            'different account' => [['account_id' => 'other']],
+            'missing balance' => [['last_statement_balance' => null]],
+            'missing date' => [['last_statement_issue_date' => null]],
+            'invalid date' => [['last_statement_issue_date' => '2026-02-31']],
+            'future date' => [['last_statement_issue_date' => '2026-04-05']],
+            'previous cycle' => [['last_statement_issue_date' => '2026-03-04']],
+            'past due' => [['next_payment_due_date' => '2026-04-03']],
+        ];
+    }
+
+    #[Test]
+    public function the_next_statement_can_fill_a_new_cycle_after_a_short_month_and_final_installment(): void
+    {
+        $this->travelTo('2026-02-04');
+        $connection = $this->connection();
+        $card = $this->mappedCard($connection, [
+            'due_date' => 31, 'interest_free_balance' => 30, 'interest_free_balance_payment' => 40,
+        ]);
+        Http::fake([
+            self::API.'transactions/sync' => fn () => Http::response($this->page('updated')),
+            self::API.'accounts/get' => fn () => Http::response($this->accounts(900)),
+            self::API.'liabilities/get' => Http::sequence()
+                ->push($this->liabilities(['last_statement_issue_date' => '2026-02-04', 'next_payment_due_date' => '2026-02-28']))
+                ->push($this->liabilities(['last_statement_issue_date' => '2026-03-04', 'next_payment_due_date' => '2026-03-31', 'last_statement_balance' => 126.08])),
+        ]);
+
+        $sync = app(PlaidSync::class);
+        $sync->run($connection);
+        DebitIFB::dispatchSync();
+        $this->assertSame(600.45, $card->refresh()->interest_saving_balance);
+        $this->assertSame(0.0, $card->interest_free_balance_payment);
+        $this->travelTo('2026-02-28');
+        ZeroISB::dispatchSync();
+        $this->assertSame(0.0, $card->refresh()->interest_saving_balance);
+
+        $this->travelTo('2026-03-04');
+        $sync->run($connection);
+
+        Http::assertSentCount(6);
+        $this->assertSame(126.08, $card->refresh()->interest_saving_balance);
+    }
+
+    #[Test]
+    public function a_mapping_changed_while_liabilities_are_in_flight_does_not_receive_the_old_statement(): void
+    {
+        $this->travelTo('2026-04-04');
+        $connection = $this->connection();
+        $original = $this->mappedCard($connection);
+        $replacement = Card::factory()->for($connection->user)->create(['interest_saving_balance' => 0]);
+        Http::fake([
+            self::API.'transactions/sync' => Http::response($this->page('first')),
+            self::API.'accounts/get' => Http::response($this->accounts(900)),
+            self::API.'liabilities/get' => function () use ($connection, $replacement): PromiseInterface {
+                app(BankLedger::class)->map($connection->user, $connection->ledgerFeeds()->sole()->id, 'card:'.$replacement->id, true);
+
+                return Http::response($this->liabilities());
+            },
+        ]);
+
+        app(PlaidSync::class)->run($connection);
+
+        Http::assertSentCount(3);
+        $this->assertSame(900.0, $replacement->refresh()->balance);
+        $this->assertNull($original->refresh()->plaid_statement_date);
+        $this->assertNull($replacement->plaid_statement_date);
+    }
+
+    #[Test]
+    public function a_manual_correction_to_an_estimate_survives_the_first_statement_sync(): void
+    {
+        $this->travelTo('2026-04-04');
+        $connection = $this->connection();
+        $card = $this->mappedCard($connection);
+        GuessISB::dispatchSync();
+        $card->update(['interest_saving_balance' => 394.52]);
+        Http::fake([
+            self::API.'transactions/sync' => Http::response($this->page('first')),
+            self::API.'accounts/get' => Http::response($this->accounts(900)),
+            self::API.'liabilities/get' => Http::response($this->liabilities()),
+        ]);
+
+        app(PlaidSync::class)->run($connection);
+
+        Http::assertSentCount(3);
+        $this->assertSame(394.52, $card->refresh()->interest_saving_balance);
+        $this->assertNull($card->plaid_statement_date);
+    }
+
+    #[Test]
+    #[TestWith([false, true], 'transactions only')]
+    #[TestWith([true, false], 'liabilities disabled')]
+    public function liabilities_require_a_live_balance_mapping_and_enabled_product(bool $useBalance, bool $enabled): void
+    {
+        $this->travelTo('2026-04-04');
+        config(['services.plaid.liabilities_enabled' => $enabled]);
+        $connection = $this->connection();
+        $card = $this->mappedCard($connection, useBalance: $useBalance);
+        Http::fake([
+            self::API.'transactions/sync' => Http::response($this->page('first')),
+            self::API.'accounts/get' => Http::response($this->accounts(800)),
+        ]);
+
+        app(PlaidSync::class)->run($connection);
+
+        Http::assertSentCount(2);
+        $this->assertSame(0.0, $card->refresh()->interest_saving_balance);
+        $this->assertNull($card->plaid_statement_date);
+    }
+
+    #[Test]
+    public function missing_liabilities_consent_offers_reauthorization_and_keeps_transaction_sync_active(): void
+    {
+        $this->travelTo('2026-04-04');
+        $connection = $this->connection();
+        $card = $this->mappedCard($connection);
+        Http::fake([
+            self::API.'transactions/sync' => Http::response($this->page('first')),
+            self::API.'accounts/get' => Http::response($this->accounts(800)),
+            self::API.'liabilities/get' => Http::response(['error_code' => 'ADDITIONAL_CONSENT_REQUIRED'], 400),
+        ]);
+
+        app(PlaidSync::class)->run($connection);
+        GuessISB::dispatchSync();
+
+        Http::assertSentCount(3);
+        $this->assertSame('synced', $connection->refresh()->status);
+        $this->assertSame('update_link', $connection->health_action);
+        $this->assertSame(825.0, $card->refresh()->interest_saving_balance);
     }
 
     public static function invalidLinks(): array
