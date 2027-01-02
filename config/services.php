@@ -30,6 +30,10 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'plaid' => [
+        'liabilities_enabled' => env('PLAID_LIABILITIES_ENABLED', true),
+    ],
+
     'paper' => [
         'health_token_file' => env('PAPER_HEALTH_TOKEN_FILE', '/home/forge/.relay-health/token'),
     ],

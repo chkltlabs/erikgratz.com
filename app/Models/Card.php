@@ -7,6 +7,7 @@ use App\Models\Banking\BankFeedAccount;
 use App\Models\Traits\BelongsToUser;
 use App\Models\Traits\GetsDumped;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -19,6 +20,8 @@ class Card extends Model
     use BelongsToUser, GetsDumped, HasFactory;
 
     public const SUB_DUMP_SPEND_CACHE_PREFIX = 'card-sub-dump-isb-spend:';
+
+    protected $hidden = ['estimated_isb', 'plaid_statement_date', 'interest_free_balance_debited_on'];
 
     protected $fillable = [
         'name', 'user_id', 'limit',
@@ -35,6 +38,8 @@ class Card extends Model
 
     protected $casts = [
         'date_opened' => 'date:Y-m-d',
+        'plaid_statement_date' => 'date:Y-m-d',
+        'interest_free_balance_debited_on' => 'date:Y-m-d',
         'points_program' => PointsProgram::class,
     ];
 
@@ -80,10 +85,20 @@ class Card extends Model
             ->where('is_paid', false);
     }
 
+    public function interestFreeBalanceAfterPayment(): float
+    {
+        return max(0.0, round($this->interest_free_balance - $this->interest_free_balance_payment, 2));
+    }
+
+    public function hasInterestSavingBalance(): bool
+    {
+        return $this->interest_saving_balance != 0 || $this->plaid_statement_date !== null;
+    }
+
     public function amountDue(): Attribute
     {
         return Attribute::make(
-            get: fn () => $this->interest_saving_balance != 0
+            get: fn () => $this->hasInterestSavingBalance()
                 ? $this->interest_saving_balance
                 : ($this->balance
                     + $this->pending
@@ -248,15 +263,24 @@ class Card extends Model
         return $query->where('due_date', '<', now()->day);
     }
 
-    public function scopeNoISBYet($query)
+    public function scopeStatementClosesToday(Builder $query): Builder
+    {
+        $today = today();
+
+        return $query->where('statement_date', $today->isLastOfMonth() ? '>=' : '=', $today->day);
+    }
+
+    public function scopeNoISBYet(Builder $query): Builder
     {
         return $query->where('balance', '>', 0)
+            ->whereNull('plaid_statement_date')
             ->where('interest_saving_balance', 0);
     }
 
-    public function scopeHasIsb($query)
+    public function scopeHasIsb(Builder $query): Builder
     {
-        return $query->where('interest_saving_balance', '!=', 0);
+        return $query->where(fn (Builder $cards): Builder => $cards
+            ->where('interest_saving_balance', '!=', 0)->orWhereNotNull('plaid_statement_date'));
     }
 
     /**

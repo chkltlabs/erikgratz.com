@@ -8,24 +8,26 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
 
 class GuessISB implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    /**
-     * Execute the job.
-     *
-     * @return void
-     */
-    public function handle()
+    public function handle(): void
     {
-        $cards = Card::where('interest_saving_balance', 0)
-            ->where('statement_date', now()->day)
-            ->get();
-        foreach ($cards as $card) {
-            $card->interest_saving_balance = $card->balance + $card->pending - $card->interest_free_balance;
-            $card->save();
-        }
+        DB::transaction(function (): void {
+            $cards = Card::where('interest_saving_balance', 0)
+                ->whereNull('plaid_statement_date')
+                ->whereNull('estimated_isb')
+                ->statementClosesToday()
+                ->lockForUpdate()->get();
+
+            foreach ($cards as $card) {
+                $card->estimated_isb = $card->balance + $card->pending - $card->interest_free_balance;
+                $card->interest_saving_balance = $card->estimated_isb;
+                $card->save();
+            }
+        });
     }
 }

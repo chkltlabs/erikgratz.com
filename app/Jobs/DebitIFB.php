@@ -13,30 +13,18 @@ class DebitIFB implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    /**
-     * Create a new job instance.
-     *
-     * @return void
-     */
-    public function __construct()
-    {
-        //
-    }
-
-    /**
-     * Execute the job.
-     *
-     * @return void
-     */
-    public function handle()
+    public function handle(): void
     {
         $cards = Card::where('interest_free_balance', '>', 0)
-            ->where('statement_date', now()->day)
+            ->statementClosesToday()
             ->get();
         foreach ($cards as $card) {
-            $card->interest_free_balance -= $card->interest_free_balance_payment;
-            if ($card->interest_free_balance <= 0) {
-                $card->interest_free_balance = 0;
+            if ($card->interest_free_balance_debited_on?->isToday()) {
+                continue;
+            }
+            $card->interest_free_balance_debited_on = today();
+            $card->interest_free_balance = $card->interestFreeBalanceAfterPayment();
+            if ($card->interest_free_balance == 0) {
                 $card->interest_free_balance_payment = 0;
             }
             $card->save();

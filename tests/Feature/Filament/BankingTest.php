@@ -177,6 +177,7 @@ class BankingTest extends TestCase
     #[Test]
     public function the_hosted_flow_binds_the_selected_institution_to_the_admin_and_reauthorizes_by_connection_id(): void
     {
+        config(['services.plaid.liabilities_enabled' => true]);
         $user = User::factory()->admin()->create();
         $this->actingAs($user);
         config(['plaid' => ['environment' => 'sandbox', 'client_id' => 'demo', 'secret' => 'server-only'] + config('plaid')]);
@@ -210,6 +211,7 @@ class BankingTest extends TestCase
         Livewire::test(Banking::class)->assertSee('Connect with Plaid')->assertDontSee('Files only')
             ->call('startLink')->assertRedirect('https://secure.plaid.com/hl/123');
         Http::assertSent(fn (Request $request): bool => $request['products'] === ['transactions']
+            && $request['additional_consented_products'] === ['liabilities']
             && $request->hasHeader('PLAID-CLIENT-ID', 'demo') && $request->hasHeader('PLAID-SECRET', 'server-only')
             && ! array_key_exists('client_id', $request->data()) && ! array_key_exists('secret', $request->data())
             && $request['user']['client_user_id'] === hash('sha256', 'user|'.$user->id)
@@ -242,6 +244,7 @@ class BankingTest extends TestCase
         $this->assertSame(['accounts/get', 'transactions/sync'], $connection->responses()->orderBy('endpoint')->pluck('endpoint')->all());
         Http::assertSent(fn (Request $request): bool => $request->url() === $base.'link/token/create'
             && ($request['access_token'] ?? null) === 'very-private'
+            && $request['additional_consented_products'] === ['liabilities']
             && ! array_key_exists('products', $request->data())
             && ! array_key_exists('enable_multi_item_link', $request->data()));
     }
